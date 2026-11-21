@@ -308,6 +308,7 @@ footer::before{content:"";display:block;height:1px;max-width:860px;margin:0 auto
     <div class="menu">
       <button type="button" class="voce princ" data-vai="apk"><span class="ico">📱</span><span><b>APK da Python o HTML</b><small id="apk-menu-stato">Script .py, progetto ZIP o app HTML → app Android</small></span></button>
       <button type="button" class="voce princ" id="voce-kivy"><span class="ico">🐍</span><span><b>APK con Kivy</b><small>App Kivy già pronta: compila direttamente con Buildozer, senza console</small></span></button>
+      <button type="button" class="voce princ" data-vai="java"><span class="ico">☕</span><span><b>APK da Java Android</b><small>Progetto Android Studio ZIP → APK con Gradle su GitHub</small></span></button>
       <button type="button" class="voce princ" id="voce-exe" data-vai="exe"><span class="ico">🪟</span><span><b>EXE per Windows</b><small>Script .py, app HTML o progetto ZIP → programma .exe, compilato su GitHub</small></span></button>
     </div>
   </div>
@@ -339,6 +340,21 @@ footer::before{content:"";display:block;height:1px;max-width:860px;margin:0 auto
     </div>
   </div>
 </section>
+<!-- ===================== APK JAVA ANDROID ===================== -->
+<section id="v-java" class="vista" hidden>
+  <div class="card">
+    <h2>☕ APK da Java Android</h2>
+    <p class="nota">Carica uno ZIP completo di un progetto Android Studio scritto in Java (o Kotlin). Pubblica aggiunge un workflow dedicato a Gradle senza eliminare i file esistenti. La compilazione parte su GitHub dopo la pubblicazione.</p>
+    <div class="riga"><button type="button" class="primario" id="java-scegli">Seleziona progetto ZIP</button><input type="file" id="java-file" accept=".zip,application/zip" hidden></div>
+    <div id="java-esito" aria-live="polite" style="margin-top:12px"></div>
+    <label class="campo" for="java-modulo">Modulo Android da compilare
+      <input id="java-modulo" value="app" placeholder="app" autocapitalize="off" spellcheck="false"></label>
+    <div class="riga"><button type="button" class="primario" id="java-prepara" disabled>Prepara ZIP per compilazione Java</button><button type="button" id="java-pubblica" disabled>Vai a Pubblica su GitHub</button></div>
+    <p class="nota">1. Prepara e salva il nuovo ZIP. 2. Usa <b>Pubblica su GitHub</b> con un repository dedicato; conserva i workflow. 3. GitHub Actions compila un APK debug. 4. Scaricalo da <b>Actions → Build Java APK → Artifacts</b>. Il pulsante non invia nulla senza la tua conferma.</p>
+    <p class="nota">Per l'aggiornamento dell'app sul dispositivo servirà una firma coerente; le build debug di GitHub non sono adatte a distribuire aggiornamenti permanenti.</p>
+  </div>
+</section>
+
 <!-- ===================== EXE PER WINDOWS ===================== -->
 <section id="v-exe" class="vista" hidden>
   <div class="card">
@@ -2409,9 +2425,9 @@ $('#tk-controlla').addEventListener('click', async () => {
 });
 
 /* ---------- viste e menu ---------- */
-const VISTE = ['menu', 'g-compila', 'g-sito', 'g-repo', 'pubblica', 'link', 'diagnosi', 'installa', 'crea', 'svuota', 'elimina', 'config', 'apk', 'exe'];
+const VISTE = ['menu', 'g-compila', 'g-sito', 'g-repo', 'pubblica', 'link', 'diagnosi', 'installa', 'crea', 'svuota', 'elimina', 'config', 'apk', 'exe', 'java'];
 // Da quale sottomenu si arriva a ogni schermata: il pulsante in alto riporta lì.
-const PADRE = { apk: 'g-compila', exe: 'g-compila', diagnosi: 'g-sito', link: 'g-sito', crea: 'g-repo', svuota: 'g-repo', elimina: 'g-repo', installa: 'g-repo' };
+const PADRE = { apk: 'g-compila', exe: 'g-compila', java: 'g-compila', diagnosi: 'g-sito', link: 'g-sito', crea: 'g-repo', svuota: 'g-repo', elimina: 'g-repo', installa: 'g-repo' };
 const NOME_VISTA = { menu: 'Menu', 'g-compila': 'Compila', 'g-sito': 'Sito', 'g-repo': 'Repository' };
 let VISTA_ORA = 'menu';
 function vai(nome) {
@@ -6483,6 +6499,105 @@ $("ghFerma").onclick = fermaCompilazione;
   if (!GH.token) $("ghAccesso").open = true;
   else verificaToken(false).then(riprendiMonitor).catch(() => { $("ghAccesso").open = true; });
 })();
+})();
+</script>
+<script>
+/* Java Android: prepara il progetto per la compilazione GitHub senza pubblicarlo. */
+(() => {
+  'use strict';
+  const q = id => document.getElementById(id);
+  let sorgente = null;
+  q('java-scegli').addEventListener('click', () => q('java-file').click());
+  q('java-pubblica').addEventListener('click', () => vai('pubblica'));
+  function esito(t, errore = false) {
+    q('java-esito').textContent = t;
+    q('java-esito').style.color = errore ? 'var(--ruggine)' : 'var(--ok)';
+  }
+  q('java-file').addEventListener('change', async e => {
+    sorgente = null;
+    q('java-prepara').disabled = true;
+    q('java-pubblica').disabled = true;
+    const f = e.target.files[0];
+    if (!f) return;
+    if (!/\.zip$/i.test(f.name) || f.size > 40 * 1024 * 1024) { esito('Scegli uno ZIP Android Studio fino a 40 MB.', true); return; }
+    try {
+      const zip = await JSZip.loadAsync(f, {checkCRC32:true});
+      const files = Object.keys(zip.files).filter(p => !zip.files[p].dir);
+      if (files.some(p => p.includes('\\') || p.startsWith('/') || p.split('/').includes('..')))
+        throw Error('Percorsi non sicuri nello ZIP.');
+      const radici = new Set(files.map(p => p.split('/')[0]));
+      const prefix = radici.size === 1 && !files.some(p => !p.includes('/')) ? [...radici][0] + '/' : '';
+      const paths = files.map(p => p.slice(prefix.length));
+      if (!paths.some(p => /^(settings\.gradle(\.kts)?)$/.test(p))) throw Error('Manca settings.gradle: non è un progetto Android Studio completo.');
+      if (!paths.some(p => /^(build\.gradle(\.kts)?)$/.test(p))) throw Error('Manca build.gradle nella radice.');
+      if (!paths.some(p => /AndroidManifest\.xml$/.test(p))) throw Error('Manca AndroidManifest.xml.');
+      if (!paths.some(p => /src\/main\/.*\.(java|kt)$/.test(p))) throw Error('Mancano sorgenti Java/Kotlin sotto src/main.');
+      if (paths.some(p => /(^|\/)(\.env|.*\.jks|.*\.keystore|id_rsa|.*\.pem)$/.test(p)))
+        throw Error('Lo ZIP include potenziali segreti o chiavi: rimuovili prima di pubblicare.');
+      sorgente = { zip, prefix, paths, nome:f.name };
+      q('java-prepara').disabled = false;
+      esito('Progetto rilevato: ' + f.name + ' · ' + paths.length + ' file. Pronto per creare il workflow Gradle.');
+    } catch (err) { esito('Errore: ' + err.message, true); }
+  });
+  const workflow = module => `name: Build Java APK
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compila APK debug
+        run: |
+          if [ -f gradlew ]; then
+            chmod +x ./gradlew
+            ./gradlew :${module}:assembleDebug --no-daemon
+          else
+            gradle :${module}:assembleDebug --no-daemon
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: java-android-debug-apk
+          path: '${module}/build/outputs/apk/debug/*.apk'
+          if-no-files-found: error
+`;
+  q('java-prepara').addEventListener('click', async () => {
+    if (!sorgente) return;
+    const modulo = q('java-modulo').value.trim();
+    if (!/^[a-zA-Z][a-zA-Z0-9_-]*$/.test(modulo)) { esito('Il modulo deve avere un nome semplice (es. app).', true); return; }
+    const {zip,prefix,paths,nome} = sorgente;
+    if (!paths.some(p => p === modulo + '/build.gradle' || p === modulo + '/build.gradle.kts')) {
+      esito('Modulo ' + modulo + ' non trovato. Controlla il nome.', true); return;
+    }
+    try {
+      const dest = new JSZip();
+      for (const p of paths) {
+        if (/^(\.git\/|\.gradle\/|build\/|.*\/build\/|.*\/\.gradle\/|local\.properties$)/.test(p)) continue;
+        dest.file(p, await zip.file(prefix + p).async('uint8array'));
+      }
+      const wf = '.github/workflows/build-java-apk.yml';
+      if (paths.includes(wf) && !confirm('Esiste già un workflow Java. Sostituire solo build-java-apk.yml?')) return;
+      dest.file(wf, workflow(modulo));
+      const blob = await dest.generateAsync({type:'blob', compression:'DEFLATE', compressionOptions:{level:6}});
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = nome.replace(/\.zip$/i,'') + '-Java-APK-pronto.zip';
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      q('java-pubblica').disabled = false;
+      esito('ZIP pronto. Ora scegli «Vai a Pubblica su GitHub» e carica il nuovo ZIP in un repository dedicato.');
+    } catch(err) { esito('Impossibile creare ZIP: ' + err.message, true); }
+  });
 })();
 </script>
 </body>

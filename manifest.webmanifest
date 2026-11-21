@@ -5,7 +5,7 @@
   "description": "Pubblica i tuoi progetti su GitHub dal telefono, senza Termux. by Lollo ®2026",
   "lang": "it",
   "dir": "ltr",
-  "start_url": "./",
+  "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "background_color": "#07070f",

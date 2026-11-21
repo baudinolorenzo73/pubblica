@@ -18,7 +18,7 @@
 Pubblica è **una sola pagina web** che si installa come app sul telefono. Con lei:
 
 - **pubblichi** i tuoi progetti su GitHub scegliendo uno ZIP;
-- **compili** script Python e app HTML in **app Android (APK)** e **programmi Windows (EXE)**;
+- **compili** script Python e app HTML in **app Android (APK)** e **programmi Windows (EXE)**; prepari anche progetti Android Java/Kotlin per la compilazione Gradle;
 - **controlli e ripari** il sito GitHub Pages di un progetto;
 - **gestisci** i repository: li crei, li svuoti, li elimini o li installi in Termux.
 
@@ -29,7 +29,7 @@ Il lavoro pesante lo fa GitHub, gratis: il telefono invia solo i file e ti mostr
 | | Voce | Cosa fa |
 |---|---|---|
 | 🚀 | **Pubblica su GitHub** | Scegli uno ZIP, dei file o una cartella. Pubblica mostra cosa aggiunge, modifica e toglie, poi invia tutto in **un solo commit** (tutto o niente). |
-| 🛠️ | **Compila** | 📱 APK da Python o HTML · 🐍 APK con Kivy · 🪟 EXE per Windows |
+| 🛠️ | **Compila** | 📱 APK da Python o HTML · 🐍 APK con Kivy · ☕ APK Java Android · 🪟 EXE per Windows |
 | 🌐 | **Sito e PWA** | Apri il sito · Rendi il sito installabile · 🩺 Controlla e ripara · Collegamenti |
 | 🗂️ | **Repository** | Apri su GitHub · Crea · Svuota · 💻 Installa in Termux · Elimina |
 | ⚙ | **Impostazioni** | L'icona in alto a sinistra: token, repository, preferenze |
@@ -63,7 +63,10 @@ flowchart LR
 |---|---|---|---|
 | 📱 | Script Python (print/input), progetto ZIP, app HTML | APK Android | GitHub Actions · Ubuntu (Buildozer / Capacitor) |
 | 🐍 | App con interfaccia Kivy | APK Android | GitHub Actions · Ubuntu (Buildozer) |
+| ☕ | Progetto ZIP Android Studio Java/Kotlin | APK debug Android | GitHub Actions · Ubuntu (Gradle) |
 | 🪟 | Script `.py`, app HTML (`.html` o ZIP) | EXE Windows | GitHub Actions · Windows (PyInstaller; le app HTML con pywebview + WebView2) |
+
+**☕ APK Java Android:** vai in **Compila → APK da Java Android**, carica lo ZIP completo del progetto Android Studio e seleziona il modulo (normalmente `app`). Premi **Prepara ZIP per compilazione Java**: Pubblica aggiunge `.github/workflows/build-java-apk.yml`. Carica poi lo ZIP preparato in **Pubblica su GitHub** su un repository dedicato, conservando i workflow; il push fa partire la compilazione. Scarica l'APK da **GitHub → Actions → Build Java APK → Artifacts**. Il pacchetto usa una firma debug: per aggiornamenti distribuiti serve una firma stabile. Non funziona su Vega OS.
 
 **🪟 EXE per Windows** in dettaglio:
 - accetta **script Python** e **app HTML**: capisce da solo cos'è (con `index.html` è un'app HTML; se nello ZIP ci sono sia pagine sia `.py`, te lo chiede);
@@ -118,9 +121,9 @@ In **⚙ Impostazioni → Accesso**, il pulsante «Controlla il mio token» dice
 
 ## Aggiornare Pubblica
 
-1. Aumenta il numero in `versione.js` **e** in `versione.json` (es. da `3.16.0` a `3.16.1`). Senza questo passo i telefoni non vedono l'aggiornamento.
+1. Aumenta il numero in `versione.js` **e** in `versione.json` (es. da `3.17.0` a `3.17.1`). Senza questo passo i telefoni non vedono l'aggiornamento.
 2. Pubblica il nuovo ZIP con Pubblica stessa.
-3. Alla riapertura compare **⬆ Aggiorna alla 3.16.1** (oppure tocca **↻ Controlla aggiornamenti**).
+3. Alla riapertura compare **⬆ Aggiorna alla 3.17.1** (oppure tocca **↻ Controlla aggiornamenti**).
 
 ## Come è fatta
 
@@ -143,6 +146,9 @@ Le richieste a GitHub non passano mai dalla cache: Pubblica vede sempre lo stato
 - Le regole di sicurezza della pagina (Content-Security-Policy) permettono connessioni solo verso GitHub, i suoi server di file e PyPI.
 
 ## Novità
+
+### 3.17
+- **☕ APK Java Android:** nuovo pulsante in Compila per progetti Android Studio ZIP (Java o Kotlin). Controlla la struttura e prepara un workflow GitHub Actions con Gradle.
 
 ### 3.16
 - **🪟 App HTML → EXE**: una pagina `.html` o un progetto ZIP con `index.html` diventa un programma Windows che si apre nella sua finestra (motore di Edge). Dati salvati che restano, funziona offline, titolo e dimensioni della finestra a scelta.
