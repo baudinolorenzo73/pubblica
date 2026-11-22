@@ -59,6 +59,8 @@ flowchart LR
 - Con `__patch_only__.txt` nello ZIP invia solo i file modificati e lascia gli altri.
 
 ### 🛠️ Compila
+
+**Non sai quale pulsante usare?** Tocca **🔎 Quale scegliere?** e scegli il file del progetto: Pubblica guarda dentro (AndroidManifest + Gradle → ☕ Java, `buildozer.spec` o `import kivy` → 🐍 Kivy, altri `.py` → 📱 Python, pagine web → 🌐 HTML) e mette in cima la voce consigliata.
 | | Da | A | Dove compila |
 |---|---|---|---|
 | 📱 | Script Python (print/input), progetto ZIP, app HTML | APK Android | GitHub Actions · Ubuntu (Buildozer / Capacitor) |
@@ -146,6 +148,10 @@ Le richieste a GitHub non passano mai dalla cache: Pubblica vede sempre lo stato
 - Le regole di sicurezza della pagina (Content-Security-Policy) permettono connessioni solo verso GitHub, i suoi server di file e PyPI.
 
 ## Novità
+
+### 3.17.1
+- **🔎 Quale scegliere?** nel menu Compila: scegli il file del progetto (ZIP, `.py` o `.html`) e Pubblica lo riconosce (Java Android, Kivy, Python, HTML) e indica il pulsante giusto. Lo stesso riconoscimento vale per i file condivisi da altre app.
+- Pulizia del codice: Crea APK ed EXE usano ora le funzioni comuni di Pubblica (richieste a GitHub con nuovi tentativi, hash dei file, confronto versioni, caricamento in parallelo che si ferma al primo errore). Tolta la vecchia modalità «Crea APK da solo» (token proprio, schermata di accesso nascosta), le variabili CSS e le classi mai usate.
 
 ### 3.17
 - **☕ APK Java Android:** nuovo pulsante in Compila per progetti Android Studio ZIP (Java o Kotlin). Controlla la struttura e prepara un workflow GitHub Actions con Gradle.
