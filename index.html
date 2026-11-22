@@ -1425,19 +1425,63 @@ async function sorgenteDa(files) {
 }
 
 /* ---------- stato del repository ---------- */
+/* ---------- operazioni Git e Pages comuni ----------
+   Usate da Pubblica, Svuota, Controlla e ripara, Rendi installabile, EXE e Crea APK: un solo modo di leggere un ramo,
+   caricare file, fare un commit «tutto o niente» e gestire GitHub Pages. api = funzione per le chiamate (di base gh). */
+/* Stato di un ramo: ultimo commit e albero completo dei file (head già noto → non lo rilegge). */
+async function leggiRamo(repo, ramo, head, api = gh) {
+  if (!head) head = (await api(`/repos/${repo}/git/ref/heads/${rifRamo(ramo)}`)).dati.object.sha;
+  const commit = (await api(`/repos/${repo}/git/commits/${head}`)).dati;
+  const albero = (await api(`/repos/${repo}/git/trees/${commit.tree.sha}?recursive=1`)).dati;
+  if (albero.truncated) throw new Error('Il repository ha troppi file per essere letto da qui: usa lo script Termux o un repository dedicato.');
+  return { ramo, head, treeSha: commit.tree.sha, tree: albero.tree };
+}
+/* Carica i contenuti su GitHub, 4 alla volta: [{ path, u8 }] → Map percorso → sha. opz: segnale, avanza(n), api, permesso. */
+async function inviaBlob(repo, file, opz = {}) {
+  const api = opz.api || gh, sha = new Map();
+  await inParallelo(file.map((f) => async () => {
+    const { dati } = await api(`/repos/${repo}/git/blobs`, { metodo: 'POST', ripeti: true, segnale: opz.segnale, permesso: opz.permesso,
+      corpo: { content: base64(f.u8), encoding: 'base64' } });
+    sha.set(f.path, dati.sha);
+  }), 4, opz.avanza || (() => {}));
+  return sha;
+}
+/* Commit «tutto o niente»: albero nuovo sopra quello attuale, commit, poi il ramo avanza (mai forzato).
+   voci = [{ path, mode, type, sha }] (sha null = file tolto). opz: segnale, avanza(), primaDelRamo(), api. */
+async function scriviCommit(repo, ctx, voci, messaggio, opz = {}) {
+  const api = opz.api || gh, segnale = opz.segnale, avanza = opz.avanza || (() => {});
+  const albero = (await api(`/repos/${repo}/git/trees`, { metodo: 'POST', ripeti: true, segnale, corpo: { base_tree: ctx.treeSha, tree: voci } })).dati;
+  avanza();
+  const commit = (await api(`/repos/${repo}/git/commits`, { metodo: 'POST', ripeti: true, segnale, corpo: { message: messaggio, tree: albero.sha, parents: [ctx.head] } })).dati;
+  avanza();
+  // Ultimo punto in cui si può interrompere: finché il ramo non punta al nuovo commit, su GitHub non cambia nulla.
+  if (segnale && segnale.aborted) throw erroreInterrotta();
+  if (opz.primaDelRamo) opz.primaDelRamo();
+  await api(`/repos/${repo}/git/refs/heads/${rifRamo(ctx.ramo)}`, { metodo: 'PATCH', ripeti: true, corpo: { sha: commit.sha, force: false } });
+  return commit.sha;
+}
+/* GitHub Pages del repository: i dati, oppure null se il sito non è attivo. */
+async function leggiPages(repo) {
+  try { return (await gh(`/repos/${repo}/pages`, { ripeti: false })).dati; }
+  catch (e) { if (e.status === 404) return null; throw e; }
+}
+/* Cartella da cui Pages pubblica il sito: '' per la radice, altrimenti es. 'docs'. */
+const cartellaPages = (pg) => (pg && pg.source && pg.source.path && pg.source.path !== '/' ? pg.source.path.replace(/^\/|\/$/g, '') : '');
+/* Attiva Pages sulla radice del ramo indicato; in caso di errore spiega il motivo. */
+async function attivaPages(repo, ramo) {
+  try { return (await gh(`/repos/${repo}/pages`, { metodo: 'POST', ripeti: false, corpo: { source: { branch: ramo, path: '/' } } })).dati; }
+  catch (e) {
+    if (e.status === 422) e.message = 'GitHub non lo permette per questo repository (i repository privati richiedono un piano a pagamento).';
+    else if (e.status === 403 || e.status === 404) e.message = 'al token manca il permesso «Pages: Read and write» (token classico: «repo»).';
+    throw e;
+  }
+}
 async function caricaRepo(repo) {
   if (!TOKEN) throw new Error('Serve il token: inseriscilo in Impostazioni → Accesso.');
   const { dati: info } = await gh(`/repos/${repo}`);
   if (!info.permissions || !info.permissions.push) throw new Error(`Il token può leggere ${repo} ma non scriverci: serve il permesso Contents → Read and write.`);
-  const ramo = info.default_branch;
-  let rif;
-  try { rif = (await gh(`/repos/${repo}/git/ref/heads/${rifRamo(ramo)}`)).dati; }
+  try { return { repo, ...(await leggiRamo(repo, info.default_branch)) }; }
   catch (e) { if (e.status === 404 || e.status === 409) throw new Error('Il repository è vuoto: creane il primo commit (ad esempio con «Crea un repository», che aggiunge il README) e riprova.'); throw e; }
-  const head = rif.object.sha;
-  const { dati: commit } = await gh(`/repos/${repo}/git/commits/${head}`);
-  const { dati: albero } = await gh(`/repos/${repo}/git/trees/${commit.tree.sha}?recursive=1`);
-  if (albero.truncated) throw new Error('Il repository ha troppi file per essere analizzato da qui: usa lo script Termux.');
-  return { repo, ramo, head, treeSha: commit.tree.sha, tree: albero.tree };
 }
 const verNum = (t) => String(t).split('.').map(Number);
 function piuVecchia(a, b) { // true se a < b (uguali → false)
@@ -1649,18 +1693,15 @@ async function pubblica() {
     const esistenti = new Set(ctx.tree.map((t) => t.sha));
     const daInviare = [...c.aggiunti, ...c.modificati];
     const sha = new Map();
-    const compiti = [];
+    const nuovi = [];
     for (const p of daInviare) {
       const f = src.files.get(p);
-      if (esistenti.has(f.sha)) { sha.set(p, f.sha); continue; } // contenuto già presente su GitHub
-      compiti.push(async () => {
-        const { dati } = await gh(`/repos/${repo}/git/blobs`, { metodo: 'POST', corpo: { content: base64(f.dati), encoding: 'base64' }, segnale });
-        sha.set(p, dati.sha);
-      });
+      if (esistenti.has(f.sha)) sha.set(p, f.sha); // contenuto già presente su GitHub
+      else nuovi.push({ path: p, u8: f.dati });
     }
-    const totale = compiti.length + 3;
+    const totale = nuovi.length + 3;
     barra.max = totale;
-    await inParallelo(compiti, 4, (n) => { barra.value = n; });
+    for (const [p, s] of await inviaBlob(repo, nuovi, { segnale, avanza: (n) => { barra.value = n; } })) sha.set(p, s);
     const voci = [];
     for (const p of daInviare) {
       const f = src.files.get(p), prima = c.blob.get(p);
@@ -1671,15 +1712,8 @@ async function pubblica() {
       voci.push({ path: p, mode: modo, type: 'blob', sha: sha.get(p) });
     }
     for (const p of c.eliminati) voci.push({ path: p, mode: c.blob.get(p).mode, type: 'blob', sha: null });
-    const { dati: albero } = await gh(`/repos/${repo}/git/trees`, { metodo: 'POST', corpo: { base_tree: ctx.treeSha, tree: voci }, segnale });
-    barra.value = compiti.length + 1;
     const nota = (CFG.chiediNota && $('#nota').value.trim()) || testoNota();
-    const { dati: commit } = await gh(`/repos/${repo}/git/commits`, { metodo: 'POST', corpo: { message: nota, tree: albero.sha, parents: [ctx.head] }, segnale });
-    barra.value = compiti.length + 2;
-    // Ultimo punto in cui si può interrompere: finché il ramo non punta al nuovo commit, su GitHub non cambia nulla.
-    if (segnale.aborted) throw erroreInterrotta();
-    ferma.hidden = true;
-    await gh(`/repos/${repo}/git/refs/heads/${rifRamo(ctx.ramo)}`, { metodo: 'PATCH', corpo: { sha: commit.sha, force: false } });
+    const commit = { sha: await scriviCommit(repo, ctx, voci, nota, { segnale, avanza: () => { barra.value++; }, primaDelRamo: () => { ferma.hidden = true; } }) };
     barra.value = totale;
     msg('#esito-pubblica', 'ok', '✓ Pubblicazione completata: ' + commit.sha.slice(0, 7));
     avviaContoApri();
@@ -1745,7 +1779,7 @@ function bottoneApri(testo, url, primario) {
 async function pannelloApri(repo, ramo, sha) {
   const box = document.createElement('div'); box.className = 'apri';
   let sito = null;
-  try { sito = (await gh(`/repos/${repo}/pages`, { ripeti: false })).dati; } catch { /* Pages non attivo o token senza permesso */ }
+  try { sito = await leggiPages(repo); } catch { /* token senza permesso: niente pulsante del sito */ }
   if (!ramo) { try { ramo = (await gh(`/repos/${repo}`)).dati.default_branch; } catch { /* resta vuoto */ } }
   const urlRepo = `https://github.com/${repo}`, urlSito = sito && sito.html_url;
   const riga = document.createElement('div'); riga.className = 'riga';
@@ -1808,7 +1842,7 @@ async function creaRepo() {
     CFG.attivo = dati.full_name; salvaCfg(); aggiornaTutto();
     if (CFG.nuoviPages && !privato) {
       try {
-        const { dati: pg } = await gh(`/repos/${dati.full_name}/pages`, { metodo: 'POST', corpo: { source: { branch: dati.default_branch, path: '/' } } });
+        const pg = await attivaPages(dati.full_name, dati.default_branch);
         msg(out, 'ok', '✓ Pages attivato' + (pg && pg.html_url ? ': ' + pg.html_url : '') + ' — pubblica poi i file con «Pubblica».');
       } catch (e) { msg(out, 'avv', 'Repository creato, ma Pages non attivato: ' + e.message); }
     }
@@ -1831,9 +1865,7 @@ async function svuotaRepo() {
     const voci = ctx.tree.filter((t) => t.type === 'blob' || t.type === 'commit');
     if (!voci.length) return msg(out, 'inf', 'Il repository è già vuoto.');
     if (!confirm(`Verranno eliminati ${voci.length} file dal ramo ${ctx.ramo} di ${repo}. La cronologia resta. Procedere?`)) return;
-    const { dati: albero } = await gh(`/repos/${repo}/git/trees`, { metodo: 'POST', corpo: { base_tree: ctx.treeSha, tree: voci.map((t) => ({ path: t.path, mode: t.mode, type: t.type, sha: null })) } });
-    const { dati: commit } = await gh(`/repos/${repo}/git/commits`, { metodo: 'POST', corpo: { message: 'Svuota repository ' + repo, tree: albero.sha, parents: [ctx.head] } });
-    await gh(`/repos/${repo}/git/refs/heads/${rifRamo(ctx.ramo)}`, { metodo: 'PATCH', corpo: { sha: commit.sha, force: false } });
+    await scriviCommit(repo, ctx, voci.map((t) => ({ path: t.path, mode: t.mode, type: t.type, sha: null })), 'Svuota repository ' + repo);
     msg(out, 'ok', `✓ Repository svuotato (${voci.length} file): https://github.com/${repo}`);
     $('#svuota-conf').value = '';
     if (S.perRepo === repo) azzeraPubblica(); // un'eventuale anteprima non vale più
@@ -1934,14 +1966,14 @@ async function infoSito(repo, forza) {
     const { dati: pg } = await gh(`/repos/${repo}/pages`, { ripeti: false });
     let file = '';
     try {   // se manca index.html apro il primo file .html della cartella del sito
-      const cartella = pg.source && pg.source.path && pg.source.path !== '/' ? pg.source.path.replace(/^\/|\/$/g, '') : '';
+      const cartella = cartellaPages(pg);
       const { dati: el } = await gh(`/repos/${repo}/contents/${cartella}`, { ripeti: false });
       const html = (Array.isArray(el) ? el : []).filter((x) => x.type === 'file' && /\.html?$/i.test(x.name)).map((x) => x.name).sort();
       if (html.length && !html.some((n) => /^index\.html?$/i.test(n))) file = html[0];
     } catch { /* elenco non leggibile: apro la radice del sito */ }
     info = { stato: 'attivo', url: String(pg.html_url).replace(/\/?$/, '/') + encodeURI(file), file, workflow: pg.build_type === 'workflow', pwa: null };
     try {   // la pagina del repository dichiara un manifest? (lo leggo da GitHub, non dal sito: vale anche con dominio proprio)
-      const ramo = (pg.source && pg.source.branch) || '', cart = pg.source && pg.source.path && pg.source.path !== '/' ? pg.source.path.replace(/^\/|\/$/g, '') + '/' : '';
+      const ramo = (pg.source && pg.source.branch) || '', cart = cartellaPages(pg) ? cartellaPages(pg) + '/' : '';
       const pag = ramo && !info.workflow ? await leggiFileRepo(repo, cart + (file || 'index.html'), ramo) : null;
       if (pag) info.pwa = /<link[^>]+rel=["']?manifest/i.test(pag.testo);
     } catch { /* non verificabile: nessun suggerimento */ }
@@ -1965,7 +1997,7 @@ function applicaSito(info) {
     notaPwa.textContent = info.stato !== 'attivo' || info.workflow || info.pwa === null
       ? 'Controlla installabilità e configurazione PWA'
       : info.pwa === false
-        ? 'Sito non ancora installabile: aggiunge i file necessari'
+        ? 'Sito non ancora installabile: tocca per vedere cosa manca e sistemarlo'
         : 'Il sito risulta installabile: controlla o ripara';
   } else {
     delete a.dataset.url; a.removeAttribute('href'); a.removeAttribute('aria-disabled');
@@ -1996,22 +2028,19 @@ $('#voce-sito').addEventListener('click', async (e) => {
   applicaSito(info);
   if (!confirm(`Il sito di ${repo} non è attivo.\n\nAttivo GitHub Pages sul ramo principale? Il sito sarà online dopo 1–2 minuti all'indirizzo …github.io/${repo.split('/')[1]}/`)) return;
   try {
-    const ramo = (await gh(`/repos/${repo}`)).dati.default_branch;
-    await gh(`/repos/${repo}/pages`, { metodo: 'POST', corpo: { source: { branch: ramo, path: '/' } } });
+    await attivaPages(repo, (await gh(`/repos/${repo}`)).dati.default_branch);
     SITI.delete(repo);
     avviaContoApri();                                    // i pulsanti «Apri» aspettano che GitHub lo pubblichi
     await aggiornaSito(true);
     nota.textContent = '✓ Sito attivato: sarà pronto tra 1–2 minuti · ' + nota.textContent;
   } catch (er) {
-    nota.textContent = '✗ Non attivato: ' + (er.status === 422
-      ? 'GitHub non lo permette per questo repository (i repository privati richiedono un piano a pagamento).'
-      : er.status === 403 || er.status === 404 ? 'al token manca il permesso «Pages: Read and write» (token classico: «repo»).' : er.message);
+    nota.textContent = '✗ Non attivato: ' + er.message;
   }
 });
 
 /* ---------- 📲 Rendi il sito installabile ----------
    Chrome offre «Installa app» (e non solo «Aggiungi a schermata Home») solo se il sito ha un manifest e un service worker.
-   Qui li aggiungo al repository: manifest.webmanifest, sw.js, due icone e due righe nella pagina. Nulla del resto viene toccato. */
+   Il lavoro lo fa «Controlla e ripara»: qui sotto ci sono i pezzi che usa (service worker, icone, righe da aggiungere alla pagina). */
 const SW_SITO = `/* Service worker aggiunto da Pubblica: apre l'app anche senza rete. Prima la rete, poi la copia salvata. */
 const CACHE = 'pwa-v1';
 self.addEventListener('install', () => self.skipWaiting());
@@ -2091,53 +2120,11 @@ async function leggiFileRepo(repo, percorso, ramo) {
     return { sha: dati.sha, testo: testoUtf8(daBase64(b64)) };
   } catch (e) { if (e.status === 404) return null; throw e; }
 }
-let pwaInCorso = false;
-$('#voce-pwa').addEventListener('click', async () => {
-  if (pwaInCorso || S.occupato) return;
-  const repo = CFG.attivo, nota = $('#voce-pwa-nota'), vecchia = nota.textContent;
-  if (!repo || !TOKEN) { vai('config'); return; }
-  const noto = SITI.get(repo);
-  if (!noto || noto.stato !== 'attivo' || noto.pwa !== false || noto.workflow) { vai('diagnosi'); return; }
-  pwaInCorso = true;
-  try {
-    nota.textContent = 'Leggo il sito…';
-    const { dati: pg } = await gh(`/repos/${repo}/pages`, { ripeti: false });
-    if (pg.build_type === 'workflow') throw new Error('Il sito è pubblicato da un workflow di GitHub Actions: non posso modificarlo da qui.');
-    const ramo = (pg.source && pg.source.branch) || (await gh(`/repos/${repo}`)).dati.default_branch;
-    const cartella = pg.source && pg.source.path && pg.source.path !== '/' ? pg.source.path.replace(/^\/|\/$/g, '') + '/' : '';
-    const info = SITI.get(repo) || await infoSito(repo, false);
-    const file = info.file || 'index.html';
-    const pagina = await leggiFileRepo(repo, cartella + file, ramo);
-    if (!pagina) throw new Error(`Non trovo ${cartella + file} nel ramo ${ramo}.`);
-    const titolo = ((/<title[^>]*>([^<]*)<\/title>/i.exec(pagina.testo) || [])[1] || '').trim().replace(/\s+/g, ' ') || repo.split('/')[1];
-    const tema = ((/<meta[^>]+name=["']theme-color["'][^>]*content=["'](#[0-9a-f]{3,8})["']/i.exec(pagina.testo) || [])[1]) || '#1c3270';
-    const esiste = {};
-    for (const f of ['manifest.webmanifest', 'sw.js', 'pwa-icona-192.png', 'pwa-icona-512.png']) esiste[f] = !!(await leggiFileRepo(repo, cartella + f, ramo));
-    const nuovi = Object.keys(esiste).filter((f) => !esiste[f]);
-    if (!confirm(`Rendo installabile «${titolo}» (${repo}).\n\nAggiungo al repository: ${nuovi.join(', ') || 'nessun file'}\nModifico ${cartella + file}: solo le righe per manifest e service worker, il resto resta uguale.\n\nContinuo?`)) { nota.textContent = vecchia; return; }
-    const msgC = 'Rende il sito installabile (Pubblica)';
-    const scrivi = (percorso, contenuto64, sha) => gh(`/repos/${repo}/contents/${encodeURI(percorso)}`, { metodo: 'PUT', ripeti: false,
-      corpo: Object.assign({ message: msgC, content: contenuto64, branch: ramo }, sha ? { sha } : {}) });
-    const utf8 = (s) => base64(new TextEncoder().encode(s));
-    if (!esiste['pwa-icona-192.png']) { nota.textContent = 'Creo le icone…'; const l = lettereApp(titolo); await scrivi(cartella + 'pwa-icona-192.png', await iconaPng(l, 192, tema)); await scrivi(cartella + 'pwa-icona-512.png', await iconaPng(l, 512, tema)); }
-    if (!esiste['sw.js']) { nota.textContent = 'Aggiungo il service worker…'; await scrivi(cartella + 'sw.js', utf8(SW_SITO)); }
-    if (!esiste['manifest.webmanifest']) {
-      nota.textContent = 'Aggiungo il manifest…';
-      const avvio = file === 'index.html' ? './' : './' + encodeURI(file);
-      await scrivi(cartella + 'manifest.webmanifest', utf8(JSON.stringify({ id: avvio, name: titolo, short_name: titolo.slice(0, 12), start_url: avvio, scope: './', display: 'standalone',
-        background_color: tema, theme_color: tema, lang: 'it',
-        icons: [{ src: 'pwa-icona-192.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' }, { src: 'pwa-icona-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' }] }, null, 2) + '\n'));
-    }
-    nota.textContent = 'Aggiorno la pagina…';
-    await scrivi(cartella + file, utf8(pagina_installabile(pagina.testo, tema, 'pwa-icona-192.png')), pagina.sha);
-    SITI.delete(repo);
-    avviaContoApri();
-    await aggiornaSito(true);
-    $('#voce-pwa').hidden = false;
-    nota.textContent = '✓ Fatto. Tra 1–3 minuti GitHub aggiorna il sito: aprilo e Chrome offre «Installa app» (⋮ → Installa app).';
-  } catch (e) {
-    nota.textContent = '✗ ' + (e.status === 403 || e.status === 404 ? 'al token manca il permesso «Contents: Read and write» (token classico: «repo»).' : e.message);
-  } finally { pwaInCorso = false; }
+/* Stesso motore di «Controlla e ripara»: controlla, mostra cosa manca e aggiunge tutto in un unico commit. */
+$('#voce-pwa').addEventListener('click', () => {
+  if (S.occupato) return;
+  if (!CFG.attivo || !TOKEN) { vai('config'); return; }
+  vai('diagnosi'); controllaRepository();
 });
 
 /* ---------- 🩺 Controlla e ripara repository ---------- */
@@ -2168,14 +2155,6 @@ function risolviPercorso(base, riferimento) {
   }
   return parti.join('/');
 }
-async function statoRamo(repo, ramo) {
-  const rif = (await gh(`/repos/${repo}/git/ref/heads/${rifRamo(ramo)}`)).dati;
-  const head = rif.object.sha;
-  const commit = (await gh(`/repos/${repo}/git/commits/${head}`)).dati;
-  const albero = (await gh(`/repos/${repo}/git/trees/${commit.tree.sha}?recursive=1`)).dati;
-  if (albero.truncated) throw new Error('Repository troppo grande per il controllo completo.');
-  return { ramo, head, treeSha: commit.tree.sha, tree: albero.tree };
-}
 async function controllaRepository() {
   if (DIAG.occupato || S.occupato) return;
   pulisci('#diag-esito'); $('#diag-lista').replaceChildren(); $('#diag-ripara').hidden = true;
@@ -2186,13 +2165,11 @@ async function controllaRepository() {
     msg('#diag-esito', 'inf', 'Controllo ' + repo + '…');
     const info = (await gh(`/repos/${repo}`)).dati;
     const puoScrivere = !!(info.permissions && info.permissions.push);
-    let pages = null, pagesSpento = false;
-    try { pages = (await gh(`/repos/${repo}/pages`, { ripeti: false })).dati; }
-    catch (e) { if (e.status === 404) pagesSpento = true; else throw e; }
+    const pages = await leggiPages(repo), pagesSpento = !pages;
     const workflow = !!(pages && pages.build_type === 'workflow');
     const ramo = (pages && pages.source && pages.source.branch) || info.default_branch;
-    const radice = pages && pages.source && pages.source.path && pages.source.path !== '/' ? pages.source.path.replace(/^\/|\/$/g, '') : '';
-    const ctx = await statoRamo(repo, ramo);
+    const radice = cartellaPages(pages);
+    const ctx = await leggiRamo(repo, ramo);
     const blob = new Map(ctx.tree.filter((x) => x.type === 'blob').map((x) => [x.path, x]));
     const pref = radice ? radice + '/' : '';
     const righe = [], correzioni = [], files = new Map();
@@ -2328,18 +2305,15 @@ async function riparaRepository() {
     if (r.files.size) {
       const ora = (await gh(`/repos/${r.repo}/git/ref/heads/${rifRamo(r.ctx.ramo)}`)).dati.object.sha;
       if (ora !== r.ctx.head) { const e = new Error('Il repository è cambiato dopo il controllo.'); e.rifai = true; throw e; }
-      const voci = [];
+      const file = [];
       for (const [path, valore] of r.files) {
-        let dati = valore;
-        if (valore && valore.icona) dati = daBase64(await iconaPng(valore.icona.lettere, valore.icona.dim, valore.icona.tema));
-        const creato = (await gh(`/repos/${r.repo}/git/blobs`, { metodo: 'POST', corpo: { content: base64(dati), encoding: 'base64' } })).dati;
-        voci.push({ path, mode: '100644', type: 'blob', sha: creato.sha });
+        const u8 = valore && valore.icona ? daBase64(await iconaPng(valore.icona.lettere, valore.icona.dim, valore.icona.tema)) : valore;
+        file.push({ path, u8 });
       }
-      const albero = (await gh(`/repos/${r.repo}/git/trees`, { metodo: 'POST', corpo: { base_tree: r.ctx.treeSha, tree: voci } })).dati;
-      const commit = (await gh(`/repos/${r.repo}/git/commits`, { metodo: 'POST', corpo: { message: 'Controllo e riparazione automatica (Pubblica)', tree: albero.sha, parents: [r.ctx.head] } })).dati;
-      await gh(`/repos/${r.repo}/git/refs/heads/${rifRamo(r.ctx.ramo)}`, { metodo: 'PATCH', corpo: { sha: commit.sha, force: false } });
+      const sha = await inviaBlob(r.repo, file);
+      await scriviCommit(r.repo, r.ctx, file.map((f) => ({ path: f.path, mode: '100644', type: 'blob', sha: sha.get(f.path) })), 'Controllo e riparazione automatica (Pubblica)');
     }
-    if (r.pagesSpento) await gh(`/repos/${r.repo}/pages`, { metodo: 'POST', corpo: { source: { branch: r.info.default_branch, path: '/' } }, ripeti: false });
+    if (r.pagesSpento) await attivaPages(r.repo, r.info.default_branch);
     SITI.delete(r.repo); DIAG.rapporto = null;
     pulisci('#diag-esito'); msg('#diag-esito', 'ok', '✓ Correzioni applicate. Ricontrollo il repository…');
   } catch (e) {
@@ -2703,6 +2677,325 @@ async function notificaFine(titolo, testo) {
   } catch { /* le notifiche sono un di più */ }
 }
 
+/* ---------- compilazione su GitHub Actions: parte comune a 🪟 EXE e 📱 Crea APK ----------
+   Una sola implementazione per: repository (verifica, creazione, lettura), invio in un unico commit,
+   avvio a mano, attesa e monitoraggio della compilazione, esito, log d'errore, download dai repository privati.
+   Ogni schermata chiama creaCompilazione() con le sue opzioni (workflow, elementi della pagina, testi)
+   e con dei «ganci» facoltativi per i dettagli propri (chip di stato, titolo della scheda, avvisi…). */
+const ICONE_ESITO = { ok: '✓', info: 'i', avviso: '!', errore: '✗', corso: '●' };
+/* Una riga dell'elenco dei passi: icona, testo e (se c'è) un link. */
+function voceEsito(li, tipo, testo, link) {
+  li.className = tipo; li.replaceChildren();
+  const i = document.createElement('i'); i.textContent = ICONE_ESITO[tipo] || '•';
+  const s = document.createElement('span'); s.textContent = testo;
+  if (link) s.append(' ', Object.assign(document.createElement('a'), { href: link.url, target: '_blank', rel: 'noopener', textContent: link.testo }));
+  li.append(i, s);
+  return li;
+}
+/* Il repository dell'app compare anche nell'elenco dei progetti di Pubblica. */
+function registraRepoInPubblica(repo, nome) {
+  try {
+    if (!CFG.repo.some((r) => r.id.toLowerCase() === repo.toLowerCase())) {
+      CFG.repo.push({ id: repo, nome: String(nome || repo).slice(0, 60) }); salvaCfg(); aggiornaTutto();
+    }
+  } catch { /* facoltativo */ }
+}
+/* Aspetta ms millisecondi, ma si sveglia prima se torni sulla pagina. */
+function attendiOVisibile(ms) {
+  return new Promise((ok) => {
+    const fine = () => { clearTimeout(t); document.removeEventListener('visibilitychange', vis); ok(); };
+    const vis = () => { if (!document.hidden) fine(); };
+    const t = setTimeout(fine, ms);
+    document.addEventListener('visibilitychange', vis);
+  });
+}
+const PASSI_NASCOSTI = /^(Set up job|Complete job|Post )/;
+
+/* o = {
+     stato        oggetto della schermata: gen, runId, repo, privato, inizio, fine, stima, passi, orologio
+     gh           funzione per le API (quella di Pubblica o una che aggiunge i suggerimenti sui permessi)
+     workflow     nome del file in .github/workflows (es. 'build-exe.yml'); nomeRun: nome mostrato da GitHub
+     tag          prefisso del tag della release (es. 'exe-' → exe-12)
+     elPassi, elBuild, elRisultato, elFerma, elBarra?   funzioni che restituiscono gli elementi della pagina
+     accumula     true: i risultati nuovi si aggiungono in cima invece di sostituire i precedenti
+     login(), privatoNuovo(), descrizione(), titoloReadme?()
+     durata       { minima, predefinita, testo, pesoPassi }; attesa: [ms in corso, ms in coda]
+     macchina     es. 'Windows' (testo «GitHub sta preparando la macchina …»)
+     notifica     { ok, ko, koTesto }; suggerimenti(): [[regex, m => testo], …]
+     riuscita(repo, rel, run)  mostra il risultato riuscito (pulsanti di download)
+     ganci facoltativi: libero, inAttesa, fermo, inCorso, tic(trascorso, finita), finita(esito), salvaBuild(b), avvisa(testo)
+   } */
+function creaCompilazione(o) {
+  const ST = o.stato, wfFile = o.workflow, wfPercorso = '.github/workflows/' + wfFile;
+  const ENC_ = new TextEncoder(), DEC_ = new TextDecoder('utf-8');
+  const gancio = (nome, ...a) => { try { if (o[nome]) return o[nome](...a); } catch { /* un gancio non deve fermare la compilazione */ } };
+  let elTempo = null, elProg = null;
+
+  function passo(testo, tipo = 'corso', link) {
+    const li = document.createElement('li'); o.elPassi().append(li);
+    return voceEsito(li, tipo, testo, link);
+  }
+  function mostraRisultato(box) { const r = o.elRisultato(); if (o.accumula) r.prepend(box); else r.replaceChildren(box); }
+
+  /* ----- repository ----- */
+  async function preparaRepo(repo, li, puoiCreare) {
+    try {
+      const { dati } = await o.gh(`/repos/${repo}`);
+      if (dati.archived) throw new Error(`Il repository ${repo} è archiviato (sola lettura): riattivalo su GitHub o usane un altro.`);
+      if (dati.permissions && !dati.permissions.push) throw new Error(`Il token può leggere ${repo} ma non scriverci: serve «Contents: Read and write» (token classico: «repo»).`);
+      voceEsito(li, 'ok', `Repository ${dati.full_name} (${dati.private ? 'privato' : 'pubblico'})`, { url: dati.html_url, testo: 'apri' });
+      return dati;
+    } catch (e) { if (e.status !== 404 || !puoiCreare) throw e; }
+    const [proprietario, nome] = repo.split('/');
+    const privato = !!o.privatoNuovo();
+    voceEsito(li, 'corso', `Creo il repository ${repo} (${privato ? 'privato' : 'pubblico'})…`);
+    const percorso = proprietario.toLowerCase() === String(o.login() || '').toLowerCase() ? '/user/repos' : `/orgs/${proprietario}/repos`;
+    try {
+      const { dati } = await o.gh(percorso, { metodo: 'POST', ripeti: false, permesso: '«Administration: Read and write» (token classico: «repo»)',
+        corpo: { name: nome, private: privato, auto_init: true, has_wiki: false, description: o.descrizione() } });
+      voceEsito(li, 'ok', `Repository creato: ${dati.full_name}`, { url: dati.html_url, testo: 'apri' });
+      dati.appenaCreato = true;
+      return dati;
+    } catch (e) {
+      if (e.status === 422) throw new Error(`Esiste già un repository «${nome}», ma il token non può usarlo. Se il token è fine-grained, aggiungi quel repository in «Repository access» (o scegli «All repositories»); altrimenti cambia nome qui sopra.`);
+      if (e.status === 403 || e.status === 404) throw new Error(`Il repository ${repo} non esiste e il token non può crearlo. ${e.message} In alternativa crealo tu da github.com → + → New repository, poi riprova.`);
+      throw e;
+    }
+  }
+  async function leggiRepo(info) {
+    const repo = info.full_name, ramo = info.default_branch || 'main';
+    let head = null, inizializzato = false;
+    for (let t = 0; t < 8 && !head; t++) {
+      try { head = (await o.gh(`/repos/${repo}/git/ref/heads/${rifRamo(ramo)}`)).dati.object.sha; }
+      catch (e) {
+        if (e.status !== 404 && e.status !== 409) throw e;
+        if (!info.appenaCreato && !inizializzato) {      // repository vuoto: serve un primo commit
+          const titolo = (o.titoloReadme && o.titoloReadme()) || repo.split('/')[1];
+          await o.gh(`/repos/${repo}/contents/README.md`, { metodo: 'PUT', ripeti: false, permesso: '«Contents: Read and write»',
+            corpo: { message: 'Primo commit', content: base64(ENC_.encode('# ' + titolo + '\n')) } });
+          inizializzato = true;
+        } else await pausa(1500);                       // GitHub sta ancora preparando il repository
+      }
+    }
+    if (!head) throw new Error('GitHub non ha ancora preparato il repository: riprova tra un minuto.');
+    const r = await leggiRamo(repo, ramo, head, o.gh);
+    return { repo, ramo, head, treeSha: r.treeSha, privato: !!info.private, html: info.html_url,
+      mappa: new Map(r.tree.filter((x) => x.type === 'blob').map((x) => [x.path, x])) };
+  }
+  /* Testo di un file già su GitHub (null se manca o non si legge). */
+  async function leggiTesto(ctx, percorso) {
+    const v = ctx.mappa.get(percorso); if (!v) return null;
+    try { return DEC_.decode(daBase64((await o.gh(`/repos/${ctx.repo}/git/blobs/${v.sha}`)).dati.content)); } catch { return null; }
+  }
+  /* d = { cambiati: [{path, u8}], tolti: [percorso] } → un unico commit (tutto o niente). */
+  async function invia(ctx, d, messaggio) {
+    const barra = o.elBarra ? o.elBarra() : null;
+    if (barra) { barra.max = d.cambiati.length + 3; barra.value = 0; barra.hidden = false; }
+    try {
+      const sha = await inviaBlob(ctx.repo, d.cambiati, { api: o.gh, permesso: '«Contents: Read and write»', avanza: (n) => { if (barra) barra.value = n; } });
+      const modo = (p) => (ctx.mappa.get(p) && ctx.mappa.get(p).mode) || '100644';
+      const voci = d.cambiati.map((f) => ({ path: f.path, mode: modo(f.path), type: 'blob', sha: sha.get(f.path) }))
+        .concat(d.tolti.map((p) => ({ path: p, mode: modo(p), type: 'blob', sha: null })));
+      try { return await scriviCommit(ctx.repo, ctx, voci, messaggio, { api: o.gh, avanza: () => { if (barra) barra.value++; } }); }
+      catch (e) {
+        if ((e.status === 403 || e.status === 404) && d.cambiati.some((f) => f.path === wfPercorso))
+          e.message = `GitHub non accetta il file della compilazione (${wfPercorso}): al token manca il permesso «workflow» (token classico) o «Workflows: Read and write» (fine-grained). Rifai il token da ⚙ Impostazioni → Accesso con «Compilare APK ed EXE» spuntato.`;
+        throw e;
+      }
+    } finally { if (barra) barra.hidden = true; }
+  }
+  async function avviaAMano(ctx, t0) {
+    const li = passo('Avvio una nuova compilazione…');
+    try { await o.gh(`/repos/${ctx.repo}/actions/workflows/${wfFile}/dispatches`, { metodo: 'POST', ripeti: false, corpo: { ref: ctx.ramo } }); }
+    catch (e) {
+      if (e.status === 403 || e.status === 404) e.message = 'GitHub non permette di avviare la compilazione: al token serve «workflow» (token classico) o «Actions: Read and write» (fine-grained).';
+      throw e;
+    }
+    voceEsito(li, 'ok', 'Compilazione richiesta');
+    gancio('libero');
+    segui(ctx.repo, { sha: ctx.head, dopo: t0, evento: 'workflow_dispatch' }).catch((e) => passo(e.message, 'errore'));
+  }
+
+  /* ----- monitoraggio ----- */
+  function fermaMonitor() { ST.gen++; ST.runId = 0; clearInterval(ST.orologio); ST.orologio = null; o.elFerma().hidden = true; }
+  async function segui(repo, filtro) {
+    fermaMonitor(); const gen = ST.gen;
+    gancio('inAttesa');
+    const li = passo('Aspetto che GitHub avvii la compilazione…');
+    const linkActions = { url: `https://github.com/${repo}/actions`, testo: 'Actions' };
+    let run = null; const limite = Date.now() + 150000;
+    while (!run && Date.now() < limite) {
+      if (gen !== ST.gen) return;
+      try {
+        const q = filtro.sha ? `head_sha=${filtro.sha}&` : '';
+        const { dati } = await o.gh(`/repos/${repo}/actions/runs?${q}per_page=20`, { ripeti: false, permesso: '«Actions: Read»' });
+        run = (dati.workflow_runs || []).filter((r) => (r.path || '').endsWith(wfFile) || r.name === o.nomeRun)
+          .filter((r) => !filtro.dopo || Date.parse(r.created_at) >= filtro.dopo - 60000)
+          .filter((r) => !filtro.evento || r.event === filtro.evento)
+          .sort((a, b) => b.id - a.id)[0] || null;
+      } catch (e) {
+        if (e.status === 403 || e.status === 404) {
+          voceEsito(li, 'avviso', 'Il token non può leggere le Actions (serve «Actions: Read»), quindi non posso seguire la compilazione da qui. È comunque partita: seguila su GitHub →', linkActions);
+          gancio('fermo'); return;
+        }
+      }
+      if (!run) await pausa(5000);
+    }
+    if (gen !== ST.gen) return;
+    if (!run) {
+      voceEsito(li, 'avviso', 'GitHub non ha avviato la compilazione entro 2 minuti. Nel repository apri Settings → Actions → General, scegli «Allow all actions», salva e premi «Ricompila senza modifiche».', linkActions);
+      gancio('fermo'); return;
+    }
+    voceEsito(li, 'ok', `Compilazione n. ${run.run_number} avviata`, { url: run.html_url, testo: 'apri su GitHub' });
+    gancio('salvaBuild', { repo, runId: run.id });
+    await seguiRun(repo, run.id, gen);
+  }
+  /* Durata tipica (mediana delle ultime compilazioni riuscite), 0 se non si sa. */
+  async function stimaDurata(repo) {
+    try {
+      const { dati } = await o.gh(`/repos/${repo}/actions/workflows/${wfFile}/runs?status=success&per_page=5`, { ripeti: false });
+      const d = (dati.workflow_runs || []).map((r) => Date.parse(r.updated_at) - Date.parse(r.run_started_at || r.created_at))
+        .filter((x) => x > o.durata.minima).sort((a, b) => a - b);
+      return d.length ? d[Math.floor(d.length / 2)] : 0;
+    } catch { return 0; }
+  }
+  async function seguiRun(repo, runId, gen) {
+    ST.repo = repo; ST.runId = runId; ST.stima = 0; ST.inizio = 0; ST.fine = 0;
+    o.elFerma().hidden = false; gancio('inCorso');
+    stimaDurata(repo).then((x) => { if (gen === ST.gen) ST.stima = x; });
+    clearInterval(ST.orologio); ST.orologio = setInterval(orologio, 1000);
+    let errori = 0;
+    while (gen === ST.gen) {
+      let run, job;
+      try {
+        run = (await o.gh(`/repos/${repo}/actions/runs/${runId}`, { ripeti: false })).dati;
+        job = ((await o.gh(`/repos/${repo}/actions/runs/${runId}/jobs`, { ripeti: false })).dati.jobs || [])[0];
+        errori = 0;
+      } catch (e) {
+        if (gen !== ST.gen) return;
+        if (e.status === 404 || e.status === 401) { passo(e.message, 'errore'); fermaMonitor(); return; }
+        if (++errori === 3) passo('Connessione instabile: continuo a riprovare…', 'avviso');
+        await attendiOVisibile(20000); continue;
+      }
+      if (gen !== ST.gen) return;
+      disegnaBuild(run, job);
+      if (run.status === 'completed') { await concludi(repo, run, job, gen); return; }
+      await attendiOVisibile(run.status === 'in_progress' ? o.attesa[0] : o.attesa[1]);
+    }
+  }
+  function disegnaBuild(run, job) {
+    ST.inizio = Date.parse(run.run_started_at || run.created_at);
+    ST.fine = run.status === 'completed' ? Date.parse(run.updated_at) : 0;
+    ST.passi = ((job && job.steps) || []).filter((s) => !PASSI_NASCOSTI.test(s.name));
+    const stato = { queued: 'in coda', waiting: 'in attesa', pending: 'in attesa', requested: 'in coda', in_progress: 'in corso' }[run.status]
+      || ({ success: 'riuscita', failure: 'fallita', cancelled: 'fermata' }[run.conclusion] || run.conclusion || run.status);
+    const crea = (tag, props) => Object.assign(document.createElement(tag), props || {});
+    const riga = (tipo, icona, nome, dur) => { const r = crea('div', { className: tipo }); r.append(crea('i', { textContent: icona }), crea('span', { textContent: nome }), crea('span', { textContent: dur })); return r; };
+    const box = crea('div', { className: 'build' }), testa = crea('div', { className: 'testa' });
+    elTempo = crea('span', { className: 'tempo' });
+    testa.append(crea('b', { textContent: 'Compilazione n. ' + run.run_number }), crea('span', { className: 'chip', textContent: stato }), elTempo);
+    elProg = crea('progress', { max: 1, value: 0 });
+    const elenco = crea('div', { className: 'passiBuild' });
+    if (!ST.passi.length) elenco.append(riga('', '○', `GitHub sta preparando la macchina${o.macchina ? ' ' + o.macchina : ''}…`, ''));
+    for (const s of ST.passi) {
+      const tipo = s.status === 'completed' ? (s.conclusion === 'success' ? 'ok' : s.conclusion === 'skipped' ? '' : 'errore') : s.status === 'in_progress' ? 'corso' : '';
+      const dur = s.started_at ? mmss((s.completed_at ? Date.parse(s.completed_at) : Date.now()) - Date.parse(s.started_at)) : '';
+      elenco.append(riga(tipo, { ok: '✓', errore: '✗', corso: '●' }[tipo] || '○', s.name, dur));
+    }
+    box.append(testa, elProg, elenco); o.elBuild().replaceChildren(box);
+    orologio();
+  }
+  function orologio() {
+    if (!elTempo || !ST.inizio) return;
+    const trascorso = (ST.fine || Date.now()) - ST.inizio, stima = ST.stima || o.durata.predefinita;
+    elTempo.textContent = mmss(trascorso) + (ST.fine ? '' : ST.stima ? ` · di solito ~${Math.max(1, Math.round(ST.stima / 60000))} min` : ' · ' + o.durata.testo);
+    const passi = ST.passi || [], fatti = passi.filter((s) => s.status === 'completed').length, tot = passi.length || 1;
+    elProg.value = ST.fine ? 1 : Math.max(Math.min(trascorso / stima, 0.97), (fatti / tot) * o.durata.pesoPassi);
+    gancio('tic', trascorso, !!ST.fine);
+  }
+  async function concludi(repo, run, job, gen) {
+    clearInterval(ST.orologio); ST.orologio = null; o.elFerma().hidden = true;
+    const esito = run.conclusion === 'success' ? 'ok' : run.conclusion === 'cancelled' ? 'fermata' : 'errore';
+    gancio('finita', esito);
+    if (esito === 'ok') {
+      try { navigator.vibrate && navigator.vibrate([120, 80, 120]); } catch { /* niente */ }
+      let rel = null;
+      for (let i = 0; i < 5 && !rel; i++) {          // la release arriva qualche secondo dopo la fine
+        try { rel = (await o.gh(`/repos/${repo}/releases/tags/${o.tag}${run.run_number}`, { ripeti: false })).dati; }
+        catch { if (gen !== ST.gen) return; await pausa(3000); }
+      }
+      if (gen !== ST.gen) return;
+      o.riuscita(repo, rel, run);
+      notificaFine(o.notifica.ok, `Compilazione n. ${run.run_number} riuscita: tocca per scaricarlo.`);
+    } else if (esito === 'fermata') {
+      passo('Compilazione fermata. Puoi rilanciarla con «Ricompila senza modifiche».', 'avviso');
+    } else {
+      notificaFine(o.notifica.ko, o.notifica.koTesto);
+      await mostraErrore(repo, run, job);
+    }
+  }
+  async function mostraErrore(repo, run, job) {
+    const fallito = ((job && job.steps) || []).find((s) => s.conclusion === 'failure');
+    const box = Object.assign(document.createElement('div'), { className: 'errbox' });
+    box.append(Object.assign(document.createElement('b'), { textContent: '✗ Compilazione non riuscita' + (fallito ? ` al passaggio «${fallito.name}»` : '') }));
+    mostraRisultato(box);
+    let log = '';
+    if (job) {
+      try {        // GitHub rimanda il log a un altro server: se il browser lo blocca resta il link
+        const r = await fetch(`${API}/repos/${repo}/actions/jobs/${job.id}/logs`, { cache: 'no-store', headers: { Authorization: 'Bearer ' + TOKEN } });
+        if (r.ok) log = await r.text();
+      } catch { /* resta il link */ }
+    }
+    if (log) {
+      const fine = log.split(/\r?\n/).map((x) => x.replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z ?/, '')).filter((x) => x.trim()).slice(-60).join('\n');
+      for (const [re, f] of (o.suggerimenti ? o.suggerimenti() : [])) {
+        const m = log.match(re);
+        if (m) { box.append(Object.assign(document.createElement('span'), { className: 'nota', textContent: 'Suggerimento: ' + f(m), style: 'color:var(--ambra)' })); break; }
+      }
+      const pre = Object.assign(document.createElement('pre'), { className: 'log', textContent: fine });
+      const b = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Copia il log (ultime 60 righe)' });
+      b.onclick = async () => { b.textContent = await copia(fine) ? '✓ Copiato: incollalo a Claude' : 'Copia non riuscita: seleziona il testo a mano'; };
+      box.append(pre, b); pre.scrollTop = pre.scrollHeight;
+    } else {
+      box.append(Object.assign(document.createElement('span'), { className: 'nota',
+        textContent: `Apri il log su GitHub → passaggio ${fallito ? '«' + fallito.name + '»' : 'con la ✗'} → scorri fino in fondo, copia le ultime 50 righe e incollale a Claude.` }));
+    }
+    box.append(Object.assign(document.createElement('a'), { className: 'btn', target: '_blank', rel: 'noopener', href: (job && job.html_url) || run.html_url, textContent: 'Apri il log su GitHub' }));
+  }
+  /* Download di un file della release: pubblico = link diretto; privato = dalle API con il token. */
+  async function scaricaAsset(repo, asset, btn, tipoMime) {
+    if (!ST.privato) { window.open(asset.browser_download_url, '_blank'); return; }
+    const testo = btn.textContent; btn.disabled = true; btn.textContent = 'Scarico…';
+    try {
+      const r = await fetch(`${API}/repos/${repo}/releases/assets/${asset.id}`, { cache: 'no-store',
+        headers: { Accept: 'application/octet-stream', Authorization: 'Bearer ' + TOKEN } });
+      if (!r.ok) throw new Error(r.status);
+      const blob = await r.blob(), url = URL.createObjectURL(tipoMime ? new Blob([blob], { type: tipoMime }) : blob);
+      const a = Object.assign(document.createElement('a'), { href: url, download: asset.name }); document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      gancio('avvisa', 'Scaricato: ' + asset.name);
+    } catch {
+      gancio('avvisa', 'Download diretto non riuscito: lo apro su GitHub (serve l\'accesso al tuo account)');
+      window.open(asset.browser_download_url, '_blank');
+    } finally { btn.disabled = false; btn.textContent = testo; }
+  }
+  async function ferma() {
+    if (!ST.runId || !confirm('Fermare la compilazione in corso?')) return;
+    try {
+      await o.gh(`/repos/${ST.repo}/actions/runs/${ST.runId}/cancel`, { metodo: 'POST', ripeti: false, permesso: '«Actions: Read and write»' });
+      passo('Richiesta inviata: GitHub la ferma entro qualche secondo.', 'info');
+    } catch (e) { passo(e.message, 'errore'); }
+  }
+  /* Riapertura della pagina: riprende a seguire la compilazione b = { repo, runId }. */
+  async function riprendi(b) {
+    try { ST.privato = !!(await o.gh(`/repos/${b.repo}`, { ripeti: false })).dati.private; } catch { return; }
+    fermaMonitor(); const gen = ST.gen;
+    passo(`Ultima compilazione su ${b.repo}`, 'info', { url: `https://github.com/${b.repo}/actions/runs/${b.runId}`, testo: 'apri' });
+    seguiRun(b.repo, b.runId, gen).catch((e) => passo(e.message, 'errore'));
+  }
+  return { passo, mostraRisultato, preparaRepo, leggiRepo, leggiTesto, invia, avviaAMano, fermaMonitor, segui, seguiRun, scaricaAsset, ferma, riprendi, wfPercorso };
+}
+
 /* ---------- file condivisi da altre app (Condividi → Pubblica) ----------
    Il service worker riceve il file, lo mette in una cache temporanea e riapre l'app con ?condiviso=N. */
 const CACHE_CONDIVISI = 'condivisi-pubblica';
@@ -2848,16 +3141,21 @@ function nomeSicuro(s) {
 const slug = (s) => nomeSicuro(s).toLowerCase().replace(/_/g, '-');
 function incrementaVer(v) { const p = String(v).split('.').map(Number); p[p.length - 1]++; return p.join('.'); }
 
-/* ---------- passi e messaggi ---------- */
-const ICONE = { ok: '✓', info: 'i', avviso: '!', errore: '✗', corso: '●' };
-function aggiorna(li, tipo, testo, link) {
-  li.className = tipo; li.replaceChildren();
-  const i = document.createElement('i'); i.textContent = ICONE[tipo] || '•';
-  const s = document.createElement('span'); s.textContent = testo;
-  if (link) { const a = Object.assign(document.createElement('a'), { href: link.url, target: '_blank', rel: 'noopener', textContent: ' ' + link.testo }); s.append(a); }
-  li.append(i, s);
-}
-function passo(testo, tipo = 'corso', link) { const li = document.createElement('li'); aggiorna(li, tipo, testo, link); g('exe-passi').append(li); return li; }
+/* ---------- compilazione su GitHub: la parte comune è creaCompilazione() di Pubblica ---------- */
+const CI = creaCompilazione({
+  stato: EX, gh, workflow: 'build-exe.yml', nomeRun: 'Build EXE', tag: 'exe-', macchina: 'Windows',
+  elPassi: () => g('exe-passi'), elBuild: () => g('exe-build'), elRisultato: () => g('exe-risultato'), elFerma: () => g('exe-ferma'),
+  login: () => EX.login, privatoNuovo: () => g('exe-vis').value === 'privato',
+  descrizione: () => 'Programma Windows (EXE) creato con Pubblica · by Lollo ®2026',
+  durata: { minima: 30000, predefinita: 4 * 60000, testo: 'di solito 3–6 min', pesoPassi: 0.9 }, attesa: [10000, 6000],
+  notifica: { ok: '🪟 EXE pronto', ko: '✗ EXE non compilato', koTesto: 'Tocca per vedere cosa non va e il suggerimento.' },
+  suggerimenti: () => SUGGERIMENTI,
+  riuscita: (repo, rel, run) => mostraExe(repo, rel, run),
+  libero: () => occupato(false),
+  salvaBuild: (b) => salva('build', JSON.stringify(b))
+});
+const { passo, preparaRepo, leggiRepo, invia, avviaAMano, fermaMonitor, segui, ferma } = CI;
+const aggiorna = voceEsito;
 
 /* ---------- 1 · caricamento del programma ---------- */
 function candidatoAvvio(file, tipo) {
@@ -3062,51 +3360,8 @@ async function collegati() {
   if (EX.login) return EX.login;
   EX.login = (await gh('/user')).dati.login; return EX.login;
 }
-async function preparaRepo(repo, li, puoiCreare) {
-  try {
-    const { dati } = await gh(`/repos/${repo}`);
-    if (dati.archived) throw new Error(`Il repository ${repo} è archiviato (sola lettura).`);
-    if (dati.permissions && !dati.permissions.push) throw new Error(`Il token può leggere ${repo} ma non scriverci: serve «Contents: Read and write» (token classico: «repo»).`);
-    aggiorna(li, 'ok', `Repository ${dati.full_name} (${dati.private ? 'privato' : 'pubblico'})`, { url: dati.html_url, testo: 'apri' });
-    return dati;
-  } catch (e) { if (e.status !== 404 || !puoiCreare) throw e; }
-  const [proprietario, nome] = repo.split('/');
-  const privato = g('exe-vis').value === 'privato';
-  aggiorna(li, 'corso', `Creo il repository ${repo} (${privato ? 'privato' : 'pubblico'})…`);
-  const percorso = proprietario.toLowerCase() === EX.login.toLowerCase() ? '/user/repos' : `/orgs/${proprietario}/repos`;
-  try {
-    const { dati } = await gh(percorso, { metodo: 'POST', ripeti: false,
-      corpo: { name: nome, private: privato, auto_init: true, has_wiki: false, description: 'Programma Windows (EXE) creato con Pubblica · by Lollo ®2026' } });
-    aggiorna(li, 'ok', `Repository creato: ${dati.full_name}`, { url: dati.html_url, testo: 'apri' });
-    dati.appenaCreato = true; return dati;
-  } catch (e) {
-    if (e.status === 422) throw new Error(`Esiste già un repository «${nome}» ma il token non può usarlo: cambia nome qui sopra oppure dai al token l'accesso a quel repository.`);
-    if (e.status === 403 || e.status === 404) throw new Error(`Il repository ${repo} non esiste e il token non può crearlo. Crealo tu su github.com (+ → New repository) e riprova.`);
-    throw e;
-  }
-}
-async function leggiRepo(info) {
-  const repo = info.full_name, ramo = info.default_branch || 'main';
-  let head = null;
-  for (let t = 0; t < 8 && !head; t++) {
-    try { head = (await gh(`/repos/${repo}/git/ref/heads/${rifRamo(ramo)}`)).dati.object.sha; }
-    catch (e) {
-      if (e.status !== 404 && e.status !== 409) throw e;
-      if (!info.appenaCreato && t === 0) {               // repository vuoto: serve un primo commit
-        await gh(`/repos/${repo}/contents/README.md`, { metodo: 'PUT', ripeti: false, corpo: { message: 'Primo commit', content: base64(ENC.encode('# ' + repo.split('/')[1] + '\n')) } });
-      } else await pausa(1500);                         // GitHub sta ancora preparando il repository
-    }
-  }
-  if (!head) throw new Error('GitHub non ha ancora preparato il repository: riprova tra un minuto.');
-  const commit = (await gh(`/repos/${repo}/git/commits/${head}`)).dati;
-  const albero = (await gh(`/repos/${repo}/git/trees/${commit.tree.sha}?recursive=1`)).dati;
-  if (albero.truncated) throw new Error('Il repository contiene troppi file: usane uno dedicato a questo programma.');
-  return { repo, ramo, head, treeSha: commit.tree.sha, html: info.html_url,
-    mappa: new Map(albero.tree.filter((x) => x.type === 'blob').map((x) => [x.path, x])) };
-}
 async function versioneRemota(ctx) {
-  const v = ctx.mappa.get('exe.json'); if (!v) return null;
-  try { const t = DEC.decode(daBase64((await gh(`/repos/${ctx.repo}/git/blobs/${v.sha}`)).dati.content)); const x = String(JSON.parse(t).versione || ''); return /^[\d.]+$/.test(x) ? x : null; }
+  try { const x = String(JSON.parse(await CI.leggiTesto(ctx, 'exe.json')).versione || ''); return /^[\d.]+$/.test(x) ? x : null; }
   catch { return null; }
 }
 function differenze(ctx, file) {
@@ -3115,30 +3370,6 @@ function differenze(ctx, file) {
   // si tolgono solo i file del programma che non ci sono più (e la vecchia icona); il resto del repository resta
   const tolti = [...ctx.mappa.keys()].filter((p) => !nuovi.has(p) && (p.startsWith('progetto/') || /^(icona\.(png|ico)|avvia_app\.py)$/.test(p)));
   return { cambiati, tolti };
-}
-async function invia(ctx, d, messaggio) {
-  const sha = new Map();
-  for (const f of d.cambiati) {
-    const { dati } = await gh(`/repos/${ctx.repo}/git/blobs`, { metodo: 'POST', corpo: { content: base64(f.u8), encoding: 'base64' } });
-    sha.set(f.path, dati.sha);
-  }
-  const modo = (p) => (ctx.mappa.get(p) && ctx.mappa.get(p).mode) || '100644';
-  const voci = d.cambiati.map((f) => ({ path: f.path, mode: modo(f.path), type: 'blob', sha: sha.get(f.path) }))
-    .concat(d.tolti.map((p) => ({ path: p, mode: modo(p), type: 'blob', sha: null })));
-  const albero = (await gh(`/repos/${ctx.repo}/git/trees`, { metodo: 'POST', corpo: { base_tree: ctx.treeSha, tree: voci } })).dati;
-  const commit = (await gh(`/repos/${ctx.repo}/git/commits`, { metodo: 'POST', corpo: { message: messaggio, tree: albero.sha, parents: [ctx.head] } })).dati;
-  try { await gh(`/repos/${ctx.repo}/git/refs/heads/${rifRamo(ctx.ramo)}`, { metodo: 'PATCH', ripeti: false, corpo: { sha: commit.sha, force: false } }); }
-  catch (e) {
-    if ((e.status === 403 || e.status === 404) && d.cambiati.some((f) => f.path === WF))
-      e.message = 'GitHub non accetta il file del workflow: al token manca il permesso «workflow» (token classico) o «Workflows: Read and write» (fine-grained). Crealo di nuovo da ⚙ Impostazioni → Accesso con «Compilare APK ed EXE» spuntato.';
-    throw e;
-  }
-  return commit.sha;
-}
-function registraInPubblica(repo, nome) {        // il repository compare anche nell'elenco dei progetti
-  try {
-    if (!CFG.repo.some((r) => r.id.toLowerCase() === repo.toLowerCase())) { CFG.repo.push({ id: repo, nome: (nome + ' (EXE)').slice(0, 60) }); salvaCfg(); aggiornaTutto(); }
-  } catch { /* facoltativo */ }
 }
 
 /* ---------- pulsante principale ---------- */
@@ -3189,7 +3420,7 @@ async function compila(soloRicompila) {
       try {
         const sha = await invia(ctx, d, `EXE: ${s.nome} ${s.versione} (Pubblica)`);
         aggiorna(li, 'ok', `Inviato (commit ${sha.slice(0, 7)})`, { url: `${ctx.html}/commit/${sha}`, testo: 'vedi' });
-        registraInPubblica(ctx.repo, s.nome);
+        registraRepoInPubblica(ctx.repo, s.nome + ' (EXE)');
         occupato(false);
         segui(ctx.repo, { sha, dopo: t0 }).catch((e) => passo(e.message, 'errore'));
         return;
@@ -3202,128 +3433,8 @@ async function compila(soloRicompila) {
     aggiorna(li, 'errore', e.message || String(e));
   } finally { occupato(false); }
 }
-async function avviaAMano(ctx, t0) {
-  const li = passo('Avvio una nuova compilazione…');
-  try { await gh(`/repos/${ctx.repo}/actions/workflows/build-exe.yml/dispatches`, { metodo: 'POST', ripeti: false, corpo: { ref: ctx.ramo } }); }
-  catch (e) { if (e.status === 403 || e.status === 404) e.message = 'GitHub non permette di avviare la compilazione: al token serve «workflow» (classico) o «Actions: Read and write» (fine-grained).'; throw e; }
-  aggiorna(li, 'ok', 'Compilazione richiesta');
-  occupato(false);
-  segui(ctx.repo, { sha: ctx.head, dopo: t0, evento: 'workflow_dispatch' }).catch((e) => passo(e.message, 'errore'));
-}
 
 /* ---------- monitoraggio ---------- */
-function fermaMonitor() { EX.gen++; EX.runId = 0; clearInterval(EX.orologio); EX.orologio = null; g('exe-ferma').hidden = true; }
-function attendiOVisibile(ms) {
-  return new Promise((ok) => {
-    const fine = () => { clearTimeout(t); document.removeEventListener('visibilitychange', vis); ok(); };
-    const vis = () => { if (!document.hidden) fine(); };
-    const t = setTimeout(fine, ms); document.addEventListener('visibilitychange', vis);
-  });
-}
-async function segui(repo, filtro) {
-  fermaMonitor(); const gen = EX.gen;
-  const li = passo('Aspetto che GitHub avvii la compilazione…');
-  const linkActions = { url: `https://github.com/${repo}/actions`, testo: 'Actions' };
-  let run = null; const limite = Date.now() + 150000;
-  while (!run && Date.now() < limite) {
-    if (gen !== EX.gen) return;
-    try {
-      const q = filtro.sha ? `head_sha=${filtro.sha}&` : '';
-      const { dati } = await gh(`/repos/${repo}/actions/runs?${q}per_page=20`, { ripeti: false });
-      run = (dati.workflow_runs || []).filter((r) => /build-exe\.yml$/.test(r.path || '') || r.name === 'Build EXE')
-        .filter((r) => !filtro.dopo || Date.parse(r.created_at) >= filtro.dopo - 60000)
-        .filter((r) => !filtro.evento || r.event === filtro.evento).sort((a, b) => b.id - a.id)[0] || null;
-    } catch (e) {
-      if (e.status === 403 || e.status === 404) { aggiorna(li, 'avviso', 'Il token non può leggere le Actions: la compilazione è partita, seguila su GitHub →', linkActions); return; }
-    }
-    if (!run) await pausa(5000);
-  }
-  if (gen !== EX.gen) return;
-  if (!run) { aggiorna(li, 'avviso', 'GitHub non ha avviato la compilazione entro 2 minuti. Nel repository apri Settings → Actions → General, scegli «Allow all actions», salva e premi «Ricompila senza modifiche».', linkActions); return; }
-  aggiorna(li, 'ok', `Compilazione n. ${run.run_number} avviata`, { url: run.html_url, testo: 'apri su GitHub' });
-  salva('build', JSON.stringify({ repo, runId: run.id }));
-  await seguiRun(repo, run.id, gen);
-}
-async function stimaDurata(repo) {
-  try {
-    const { dati } = await gh(`/repos/${repo}/actions/workflows/build-exe.yml/runs?status=success&per_page=5`, { ripeti: false });
-    const d = (dati.workflow_runs || []).map((r) => Date.parse(r.updated_at) - Date.parse(r.run_started_at || r.created_at)).filter((x) => x > 30000).sort((a, b) => a - b);
-    return d.length ? d[Math.floor(d.length / 2)] : 0;
-  } catch { return 0; }
-}
-async function seguiRun(repo, runId, gen) {
-  EX.repo = repo; EX.runId = runId; EX.stima = 0; EX.inizio = 0; EX.fine = 0;
-  g('exe-ferma').hidden = false;
-  stimaDurata(repo).then((x) => { EX.stima = x; });
-  clearInterval(EX.orologio); EX.orologio = setInterval(orologio, 1000);
-  let errori = 0;
-  while (gen === EX.gen) {
-    let run, job;
-    try {
-      run = (await gh(`/repos/${repo}/actions/runs/${runId}`, { ripeti: false })).dati;
-      job = ((await gh(`/repos/${repo}/actions/runs/${runId}/jobs`, { ripeti: false })).dati.jobs || [])[0];
-      errori = 0;
-    } catch (e) {
-      if (gen !== EX.gen) return;
-      if (e.status === 404 || e.status === 401) { passo(e.message, 'errore'); fermaMonitor(); return; }
-      if (++errori === 3) passo('Connessione instabile: continuo a riprovare…', 'avviso');
-      await attendiOVisibile(20000); continue;
-    }
-    if (gen !== EX.gen) return;
-    disegnaBuild(run, job);
-    if (run.status === 'completed') { await concludi(repo, run, job, gen); return; }
-    await attendiOVisibile(run.status === 'in_progress' ? 10000 : 6000);
-  }
-}
-function disegnaBuild(run, job) {
-  EX.inizio = Date.parse(run.run_started_at || run.created_at);
-  EX.fine = run.status === 'completed' ? Date.parse(run.updated_at) : 0;
-  EX.passi = ((job && job.steps) || []).filter((s) => !/^(Set up job|Complete job|Post )/.test(s.name));
-  const stato = { queued: 'in coda', waiting: 'in attesa', pending: 'in attesa', requested: 'in coda', in_progress: 'in corso' }[run.status]
-    || ({ success: 'riuscita', failure: 'fallita', cancelled: 'fermata' }[run.conclusion] || run.conclusion || run.status);
-  const box = document.createElement('div'); box.className = 'build';
-  const testa = document.createElement('div'); testa.className = 'testa';
-  testa.append(Object.assign(document.createElement('b'), { textContent: 'Compilazione n. ' + run.run_number }),
-    Object.assign(document.createElement('span'), { className: 'chip', textContent: stato }),
-    Object.assign(document.createElement('span'), { className: 'tempo', id: 'exe-tempo' }));
-  const prog = Object.assign(document.createElement('progress'), { id: 'exe-prog', max: 1, value: 0 });
-  const elenco = document.createElement('div'); elenco.className = 'passiBuild';
-  if (!EX.passi.length) elenco.append(Object.assign(document.createElement('div'), { textContent: '○ GitHub sta preparando la macchina Windows…' }));
-  for (const s of EX.passi) {
-    const tipo = s.status === 'completed' ? (s.conclusion === 'success' ? 'ok' : s.conclusion === 'skipped' ? '' : 'errore') : s.status === 'in_progress' ? 'corso' : '';
-    const r = document.createElement('div'); r.className = tipo;
-    const dur = s.started_at ? mmss((s.completed_at ? Date.parse(s.completed_at) : Date.now()) - Date.parse(s.started_at)) : '';
-    r.append(Object.assign(document.createElement('i'), { textContent: { ok: '✓', errore: '✗', corso: '●' }[tipo] || '○' }),
-      Object.assign(document.createElement('span'), { textContent: s.name }), Object.assign(document.createElement('span'), { textContent: dur }));
-    elenco.append(r);
-  }
-  box.append(testa, prog, elenco); g('exe-build').replaceChildren(box); orologio();
-}
-function orologio() {
-  const t = g('exe-tempo'), p = g('exe-prog'); if (!t || !EX.inizio) return;
-  const trascorso = (EX.fine || Date.now()) - EX.inizio, stima = EX.stima || 4 * 60000;
-  t.textContent = mmss(trascorso) + (EX.fine ? '' : EX.stima ? ` · di solito ~${Math.max(1, Math.round(EX.stima / 60000))} min` : ' · di solito 3–6 min');
-  const fatti = EX.passi.filter((s) => s.status === 'completed').length, tot = EX.passi.length || 1;
-  p.value = EX.fine ? 1 : Math.max(Math.min(trascorso / stima, 0.97), (fatti / tot) * 0.9);
-}
-async function concludi(repo, run, job, gen) {
-  clearInterval(EX.orologio); EX.orologio = null; g('exe-ferma').hidden = true;
-  if (run.conclusion === 'success') {
-    try { navigator.vibrate && navigator.vibrate([120, 80, 120]); } catch { /* niente */ }
-    let rel = null;
-    for (let i = 0; i < 5 && !rel; i++) {
-      try { rel = (await gh(`/repos/${repo}/releases/tags/exe-${run.run_number}`, { ripeti: false })).dati; }
-      catch { if (gen !== EX.gen) return; await pausa(3000); }
-    }
-    mostraExe(repo, rel, run);
-    notificaFine('🪟 EXE pronto', `Compilazione n. ${run.run_number} riuscita: tocca per scaricarlo.`);
-  } else if (run.conclusion === 'cancelled') {
-    passo('Compilazione fermata. Puoi rilanciarla con «Ricompila senza modifiche».', 'avviso');
-  } else {
-    notificaFine('✗ EXE non compilato', 'Tocca per vedere cosa non va e il suggerimento.');
-    await mostraErrore(repo, run, job);
-  }
-}
 function mostraExe(repo, rel, run) {
   const box = document.createElement('div'); box.className = 'esito-exe';
   const file = rel ? (rel.assets || []).filter((a) => /\.(exe|zip)$/i.test(a.name)) : [];
@@ -3336,7 +3447,7 @@ function mostraExe(repo, rel, run) {
   box.append(Object.assign(document.createElement('b'), { textContent: '✓ EXE pronto' }));
   for (const a of file) {
     const b = Object.assign(document.createElement('button'), { type: 'button', className: 'verde', textContent: `Scarica ${/\.zip$/i.test(a.name) ? 'ZIP' : 'EXE'} · ${kb(a.size)}` });
-    b.onclick = () => scarica(repo, a, b);
+    b.onclick = () => CI.scaricaAsset(repo, a, b);
     box.append(b, Object.assign(document.createElement('span'), { className: 'nota', textContent: a.name }));
   }
   const pc = document.createElement('div'); pc.className = 'riga';
@@ -3360,19 +3471,6 @@ function mostraExe(repo, rel, run) {
   if (EX.privato) box.append(Object.assign(document.createElement('span'), { className: 'nota', textContent: 'Repository privato: il link funziona solo dove hai fatto l\'accesso a GitHub.' }));
   g('exe-risultato').replaceChildren(box);
 }
-async function scarica(repo, asset, btn) {
-  if (!EX.privato) { window.open(asset.browser_download_url, '_blank'); return; }   // pubblico: link diretto
-  const testo = btn.textContent; btn.disabled = true; btn.textContent = 'Scarico…';
-  try {          // privato: passo dalle API con il token
-    const r = await fetch(`https://api.github.com/repos/${repo}/releases/assets/${asset.id}`, { cache: 'no-store',
-      headers: { Accept: 'application/octet-stream', Authorization: 'Bearer ' + TOKEN } });
-    if (!r.ok) throw new Error(r.status);
-    const url = URL.createObjectURL(await r.blob());
-    const a = Object.assign(document.createElement('a'), { href: url, download: asset.name }); document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
-  } catch { window.open(asset.browser_download_url, '_blank'); }
-  finally { btn.disabled = false; btn.textContent = testo; }
-}
 const SUGGERIMENTI = [
   [/No matching distribution found for ([\w.\-\[\]]+)|Could not find a version that satisfies the requirement ([\w.\-\[\]]+)/i, (m) => `La libreria «${m[1] || m[2]}» non si installa su Windows: correggi il nome o toglila al punto 2.`],
   [/File di avvio non trovato/i, () => 'Il file da avviare non c\'è nel progetto: ricaricalo e scegli il file giusto.'],
@@ -3380,28 +3478,6 @@ const SUGGERIMENTI = [
   [/ModuleNotFoundError: No module named '([\w.]+)'/i, (m) => `Manca il modulo «${m[1]}»: aggiungilo alle librerie al punto 2 (se è un tuo file, mettilo nello ZIP).`],
   [/Unable to (download|fetch)|Connection (timed out|reset)|HTTP Error 5\d\d|ReadTimeout/i, () => 'Errore di rete su GitHub: premi «Ricompila senza modifiche».']
 ];
-async function mostraErrore(repo, run, job) {
-  const fallito = ((job && job.steps) || []).find((s) => s.conclusion === 'failure');
-  const box = document.createElement('div'); box.className = 'errbox';
-  box.append(Object.assign(document.createElement('b'), { textContent: '✗ Compilazione non riuscita' + (fallito ? ` al passaggio «${fallito.name}»` : '') }));
-  g('exe-risultato').replaceChildren(box);
-  let log = '';
-  if (job) { try { const r = await fetch(`https://api.github.com/repos/${repo}/actions/jobs/${job.id}/logs`, { cache: 'no-store', headers: { Authorization: 'Bearer ' + TOKEN } }); if (r.ok) log = await r.text(); } catch { /* resta il link */ } }
-  if (log) {
-    const fine = log.split(/\r?\n/).map((x) => x.replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z ?/, '')).filter((x) => x.trim()).slice(-60).join('\n');
-    for (const [re, f] of SUGGERIMENTI) { const m = log.match(re); if (m) { box.append(Object.assign(document.createElement('span'), { className: 'nota', textContent: 'Suggerimento: ' + f(m) })); break; } }
-    const pre = Object.assign(document.createElement('pre'), { className: 'log', textContent: fine });
-    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Copia il log (ultime 60 righe)' });
-    b.onclick = async () => { try { await navigator.clipboard.writeText(fine); b.textContent = '✓ Copiato: incollalo a Claude'; } catch { b.textContent = 'Copia non riuscita: seleziona il testo a mano'; } };
-    box.append(pre, b); pre.scrollTop = pre.scrollHeight;
-  } else box.append(Object.assign(document.createElement('span'), { className: 'nota', textContent: 'Apri il log su GitHub, scorri fino in fondo al passaggio con la ✗ e copia le ultime righe.' }));
-  box.append(Object.assign(document.createElement('a'), { className: 'btn', target: '_blank', rel: 'noopener', href: (job && job.html_url) || run.html_url, textContent: 'Apri il log su GitHub' }));
-}
-async function ferma() {
-  if (!EX.runId || !confirm('Fermare la compilazione in corso?')) return;
-  try { await gh(`/repos/${EX.repo}/actions/runs/${EX.runId}/cancel`, { metodo: 'POST', ripeti: false }); passo('Richiesta inviata: GitHub la ferma entro qualche secondo.', 'info'); }
-  catch (e) { passo(e.message, 'errore'); }
-}
 
 /* ---------- eventi ---------- */
 g('exe-btn-py').onclick = () => g('exe-in-py').click();
@@ -3437,11 +3513,7 @@ window.creaExe = {
     let b = null; try { b = JSON.parse(leggi('build') || 'null'); } catch { b = null; }
     if (!b || !b.repo || !b.runId) return;
     if (!g('exe-repo').value || !EX.repoToccato) { g('exe-repo').value = b.repo; EX.repoToccato = true; }
-    gh(`/repos/${b.repo}`, { ripeti: false }).then(({ dati }) => {
-      EX.privato = !!dati.private; fermaMonitor(); const gen = EX.gen;
-      passo(`Ultima compilazione su ${b.repo}`, 'info', { url: `https://github.com/${b.repo}/actions/runs/${b.runId}`, testo: 'apri' });
-      seguiRun(b.repo, b.runId, gen).catch((e) => passo(e.message, 'errore'));
-    }).catch(() => {});
+    CI.riprendi(b);
   },
   async carica(f) {                    // file arrivato con «Condividi» da un'altra app
     if (/\.zip$/i.test(f.name)) { EX.libToccate = false; await caricaZip(f); } else await caricaFile(f);
@@ -5697,7 +5769,6 @@ $("btnZip").onclick = async () => {
    GitHub: pubblica il progetto, segue la compilazione, scarica l'APK.
    Un solo commit con le API Git (blob → albero → commit → ramo), come Pubblica.
 ================================================================== */
-const API = "https://api.github.com";
 const WF_PERCORSO = ".github/workflows/build-apk.yml";
 // Token, impostazioni ed elenco dei repository sono quelli di Pubblica
 const DOVE_TOKEN = "Impostazioni → 1 · Accesso a GitHub";
@@ -5729,8 +5800,8 @@ function spiegaGH(status, dati, permesso) {
 
 /* Usa il gh() di Pubblica (nuovi tentativi su rete instabile, 429 e 5xx, tempo massimo) e riscrive l'errore
    con i suggerimenti sui permessi del token. Le scritture non si ripetono da sole. */
-async function gh(percorso, { metodo = "GET", corpo, permesso = "" } = {}) {
-  try { return await window.gh(percorso, { metodo, corpo, ripeti: metodo === "GET" }); }
+async function gh(percorso, { metodo = "GET", corpo, permesso = "", ripeti = metodo === "GET" } = {}) {
+  try { return await window.gh(percorso, { metodo, corpo, ripeti }); }
   catch (e) { if (e.status) e.message = spiegaGH(e.status, e.dati, permesso); throw e; }
 }
 
@@ -5742,18 +5813,34 @@ function incrementaVer(v) {                 // buildozer accetta parti fino a 99
 }
 
 /* ---------- interfaccia ---------- */
-const ICONE = { ok: "✓", info: "i", avviso: "!", errore: "✗", corso: "●" };
-function aggiornaPasso(li, tipo, testo, link) {
-  li.className = tipo; li.innerHTML = `<i>${ICONE[tipo]}</i><span></span>`;
-  const sp = li.querySelector("span"); sp.textContent = testo;
-  if (link) { const a = document.createElement("a"); a.href = link.url; a.target = "_blank"; a.rel = "noopener";
-    a.textContent = link.testo; sp.append(" ", a); }
-  return li;
-}
-function passo(testo, tipo = "corso", link) {
-  const li = document.createElement("li"); $("ghPassi").appendChild(li);
-  return aggiornaPasso(li, tipo, testo, link);
-}
+/* Compilazione su GitHub: la parte comune è creaCompilazione() di Pubblica. */
+const CI = creaCompilazione({
+  stato: MON, gh, workflow: "build-apk.yml", nomeRun: "Build APK", tag: "apk-",
+  elPassi: () => $("ghPassi"), elBuild: () => $("ghBuild"), elRisultato: () => $("ghRisultato"), elFerma: () => $("ghFerma"), elBarra: () => $("ghBarra"),
+  accumula: true,
+  login: () => GH.login, privatoNuovo: () => $("ghVisibilita").value === "privato",
+  descrizione: () => `${impostazioni().titolo} · app Android creata con Crea APK`, titoloReadme: () => impostazioni().titolo,
+  durata: { minima: 60000, predefinita: 30 * 60000, testo: "la prima volta 20–40 min", pesoPassi: 0.5 }, attesa: [15000, 8000],
+  notifica: { ok: "📱 APK pronto", ko: "✗ APK non compilato", koTesto: "Tocca per vedere cosa non va." },
+  suggerimenti: () => SUGGERIMENTI,
+  riuscita: (repo, rel, run) => { mostraApk(repo, rel, run); caricaStorico(repo); },
+  libero: () => ghOccupato(false),
+  salvaBuild: b => mem.set("localStorage", "creaapk.gh.build", JSON.stringify(b)),
+  inAttesa: () => chip("compilazione", "lavoro"),
+  fermo: () => chip(GH.login, "on"),
+  inCorso: () => { $("ghBuild").hidden = false; },
+  tic: (trascorso, finita) => { if (!finita) document.title = `⏳ ${mmss(trascorso)} · Crea APK`; },
+  finita: esito => {
+    if (esito === "ok") {
+      document.title = "✓ APK pronto · Crea APK"; chip("APK pronto", "on");
+      if ($("v-apk").hidden) toast("✓ APK pronto: apri «Crea APK» per scaricarlo");
+    } else if (esito === "fermata") { document.title = "Crea APK"; chip(GH.login, "on"); }
+    else { document.title = "✗ Compilazione fallita · Crea APK"; chip("compilazione fallita", "male"); }
+  },
+  avvisa: toast
+});
+const { passo, preparaRepo, leggiRepo, invia, avviaAMano, fermaMonitor, segui, ferma } = CI;
+const aggiornaPasso = voceEsito;
 function chip(testo, cls) {
   const c = $("ghStato"); c.textContent = testo; c.className = "chip " + (cls || "");
   const m = document.getElementById("apk-menu-stato");      // voce del menu di Pubblica
@@ -5825,63 +5912,13 @@ async function verificaToken() {
 }
 
 /* ---------- repository ---------- */
-async function preparaRepo(repo, li, puoiCreare) {
-  try {
-    const { dati } = await gh(`/repos/${repo}`);
-    if (dati.archived) throw new Error(`Il repository ${repo} è archiviato (sola lettura): riattivalo su GitHub o usane un altro.`);
-    if (dati.permissions && !dati.permissions.push) throw new Error(`Il token può leggere ${repo} ma non scriverci: serve «Contents: Read and write» (token classico: «repo»).`);
-    aggiornaPasso(li, "ok", `Repository ${dati.full_name} (${dati.private ? "privato" : "pubblico"})`, { url: dati.html_url, testo: "apri" });
-    return dati;
-  } catch (e) { if (e.status !== 404 || !puoiCreare) throw e; }
-  const [proprietario, nome] = repo.split("/");
-  const privato = $("ghVisibilita").value === "privato";
-  aggiornaPasso(li, "corso", `Creo il repository ${repo} (${privato ? "privato" : "pubblico"})…`);
-  const corpo = { name: nome, private: privato, auto_init: true, has_wiki: false,
-    description: `${impostazioni().titolo} · app Android creata con Crea APK` };
-  const percorso = proprietario.toLowerCase() === GH.login.toLowerCase() ? "/user/repos" : `/orgs/${proprietario}/repos`;
-  try {
-    const { dati } = await gh(percorso, { metodo: "POST", corpo, permesso: "«Administration: Read and write» (token classico: «repo»)" });
-    aggiornaPasso(li, "ok", `Repository creato: ${dati.full_name}`, { url: dati.html_url, testo: "apri" });
-    dati.appenaCreato = true;
-    return dati;
-  } catch (e) {
-    if (e.status === 422) throw new Error(`Esiste già un repository «${nome}», ma il token non può accedervi. Se il token è fine-grained, aggiungi quel repository in «Repository access» (o scegli «All repositories»). Altrimenti cambia nome qui sopra.`);
-    if (e.status === 403 || e.status === 404) throw new Error(`Il repository ${repo} non esiste e il token non può crearlo. ${e.message} In alternativa crealo tu da github.com → + → New repository, poi riprova.`);
-    throw e;
-  }
-}
 
-async function leggiRepo(repo, info) {
-  const ramo = info.default_branch || "main";
-  let head = null, inizializzato = false;
-  for (let tent = 0; tent < 8 && !head; tent++) {
-    try { head = (await gh(`/repos/${repo}/git/ref/heads/${encodeURIComponent(ramo)}`)).dati.object.sha; }
-    catch (e) {
-      if (e.status !== 404 && e.status !== 409) throw e;
-      if (!info.appenaCreato && !inizializzato) {      // repository vuoto: serve un primo commit
-        await gh(`/repos/${repo}/contents/README.md`, { metodo: "PUT", permesso: "«Contents: Read and write»",
-          corpo: { message: "Primo commit", content: base64(ENC.encode(`# ${impostazioni().titolo}\n`)) } });
-        inizializzato = true;
-      } else await pausa(1500);                       // GitHub sta ancora preparando il repository
-    }
-  }
-  if (!head) throw new Error("GitHub non ha ancora preparato il repository: riprova tra un minuto.");
-  const { dati: commit } = await gh(`/repos/${repo}/git/commits/${head}`);
-  const { dati: albero } = await gh(`/repos/${repo}/git/trees/${commit.tree.sha}?recursive=1`);
-  if (albero.truncated) throw new Error("Il repository contiene troppi file per essere aggiornato da qui: usane uno dedicato all'app.");
-  const mappa = new Map(albero.tree.filter(t => t.type === "blob").map(t => [t.path, t]));
-  return { repo, ramo, head, treeSha: commit.tree.sha, mappa, privato: !!info.private, html: info.html_url };
-}
 
 async function versioneRemota(ctx) {
-  const v = ctx.mappa.get("buildozer.spec") || ctx.mappa.get("app.json"); if (!v) return null;
-  try {
-    const { dati } = await gh(`/repos/${ctx.repo}/git/blobs/${v.sha}`);
-    const testo = DEC.decode(daBase64(dati.content));
-    if (ctx.mappa.has("buildozer.spec")) { const m = testo.match(/^version\s*=\s*([0-9.]+)\s*$/m); return m ? m[1] : null; }
-    const m = String(JSON.parse(testo).versione || "").match(/^[0-9.]+$/);
-    return m ? m[0] : null;
-  } catch (e) { return null; }
+  const spec = await CI.leggiTesto(ctx, "buildozer.spec");
+  if (spec != null) { const m = spec.match(/^version\s*=\s*([0-9.]+)\s*$/m); return m ? m[1] : null; }
+  try { const m = String(JSON.parse(await CI.leggiTesto(ctx, "app.json")).versione || "").match(/^[0-9.]+$/); return m ? m[0] : null; }
+  catch (e) { return null; }
 }
 
 async function differenze(ctx) {
@@ -5898,36 +5935,6 @@ async function differenze(ctx) {
   return { cambiati, tolti };
 }
 
-async function invia(ctx, d, messaggio) {
-  const barra = $("ghBarra"), sha = new Map();
-  const compiti = d.cambiati.map(f => async () => {
-    const { dati } = await gh(`/repos/${ctx.repo}/git/blobs`, { metodo: "POST", permesso: "«Contents: Read and write»",
-      corpo: { content: base64(f.u8), encoding: "base64" } });
-    sha.set(f.path, dati.sha);
-  });
-  barra.max = compiti.length + 3; barra.value = 0; barra.hidden = false;
-  try {
-    await inParallelo(compiti, 4, n => { barra.value = n; });
-    const modo = p => (ctx.mappa.get(p) && ctx.mappa.get(p).mode) || "100644";
-    const voci = d.cambiati.map(f => ({ path: f.path, mode: modo(f.path), type: "blob", sha: sha.get(f.path) }))
-      .concat(d.tolti.map(p => ({ path: p, mode: modo(p), type: "blob", sha: null })));
-    const { dati: albero } = await gh(`/repos/${ctx.repo}/git/trees`, { metodo: "POST", corpo: { base_tree: ctx.treeSha, tree: voci } });
-    barra.value++;
-    const { dati: commit } = await gh(`/repos/${ctx.repo}/git/commits`, { metodo: "POST",
-      corpo: { message: messaggio, tree: albero.sha, parents: [ctx.head] } });
-    barra.value++;
-    const conWf = d.cambiati.some(f => f.path === WF_PERCORSO);
-    try {
-      await gh(`/repos/${ctx.repo}/git/refs/heads/${encodeURIComponent(ctx.ramo)}`, { metodo: "PATCH", corpo: { sha: commit.sha, force: false } });
-    } catch (e) {
-      if (conWf && (e.status === 403 || e.status === 404))
-        e.message = spiegaGH(403, { message: "refusing to update workflow without workflow permission" });
-      throw e;
-    }
-    barra.value = barra.max;
-    return commit.sha;
-  } finally { barra.hidden = true; }
-}
 
 /* ---------- pulsante principale ---------- */
 async function pubblicaECompila(soloRicompila) {
@@ -5955,12 +5962,12 @@ async function pubblicaECompila(soloRicompila) {
 
     for (let tentativo = 1; ; tentativo++) {
       li = passo("Leggo cosa c'è già su GitHub…");
-      const ctx = await leggiRepo(info.full_name, info);
+      const ctx = await leggiRepo(info);
 
       if (soloRicompila) {
         if (!ctx.mappa.has(WF_PERCORSO)) throw new Error("Nel repository non c'è ancora il progetto: usa «Pubblica su GitHub e compila».");
         aggiornaPasso(li, "ok", "Progetto presente su GitHub");
-        await avviaManuale(ctx, t0); return;
+        await avviaAMano(ctx, t0); return;
       }
 
       // un repository con altro dentro non va sovrascritto senza chiedere
@@ -5996,7 +6003,7 @@ async function pubblicaECompila(soloRicompila) {
 
       if (!d.cambiati.length && !d.tolti.length) {
         aggiornaPasso(li, "ok", "Su GitHub c'è già esattamente questo progetto: niente da inviare");
-        await avviaManuale(ctx, t0); return;
+        await avviaAMano(ctx, t0); return;
       }
       if (GH.ambiti && !GH.ambiti.includes("workflow") && d.cambiati.some(f => f.path === WF_PERCORSO))
         throw new Error(spiegaGH(403, { message: "workflow scope missing" }));
@@ -6007,9 +6014,9 @@ async function pubblicaECompila(soloRicompila) {
       try {
         const sha = await invia(ctx, d, `Crea APK: ${s.titolo} ${s.versione}`);
         aggiornaPasso(li, "ok", `Inviato (commit ${sha.slice(0, 7)})`, { url: `${ctx.html}/commit/${sha}`, testo: "vedi" });
-        registraInPubblica(ctx.repo);
+        registraRepoInPubblica(ctx.repo, impostazioni().titolo);
         ghOccupato(false);
-        seguiCompilazione(ctx.repo, { sha, dopo: t0 }).catch(e => passo(e.message, "errore"));
+        segui(ctx.repo, { sha, dopo: t0 }).catch(e => passo(e.message, "errore"));
         return;
       } catch (e) {
         // qualcuno (di solito il workflow che salva la chiave di firma) ha scritto nel frattempo: rileggo e riprovo
@@ -6023,168 +6030,14 @@ async function pubblicaECompila(soloRicompila) {
   } finally { ghOccupato(false); }
 }
 
-function registraInPubblica(repo) {         // il repository dell'app compare anche nell'elenco di Pubblica
-  try {
-    if (!CFG.repo.some(r => r.id.toLowerCase() === repo.toLowerCase())) {
-      CFG.repo.push({ id: repo, nome: impostazioni().titolo.slice(0, 60) });
-      salvaCfg(); window.aggiornaTutto();
-    }
-  } catch (e) { /* facoltativo */ }
-}
 
-async function avviaManuale(ctx, t0) {
-  const li = passo("Avvio una nuova compilazione…");
-  await gh(`/repos/${ctx.repo}/actions/workflows/build-apk.yml/dispatches`, { metodo: "POST",
-    permesso: "«Actions: Read and write» (token classico: «repo» e «workflow»)", corpo: { ref: ctx.ramo } });
-  aggiornaPasso(li, "ok", "Compilazione richiesta");
-  ghOccupato(false);
-  seguiCompilazione(ctx.repo, { sha: ctx.head, dopo: t0, evento: "workflow_dispatch" }).catch(e => passo(e.message, "errore"));
-}
 
 /* ---------- monitoraggio della compilazione ---------- */
-function fermaMonitor() {
-  MON.gen++; MON.runId = 0; clearInterval(MON.orologio); MON.orologio = null; $("ghFerma").hidden = true;
-}
-function attendiOVisibile(ms) {         // si sveglia prima se torni sulla pagina
-  return new Promise(res => {
-    const fine = () => { clearTimeout(t); document.removeEventListener("visibilitychange", vis); res(); };
-    const vis = () => { if (!document.hidden) fine(); };
-    const t = setTimeout(fine, ms);
-    document.addEventListener("visibilitychange", vis);
-  });
-}
 
-async function seguiCompilazione(repo, filtro) {
-  fermaMonitor();
-  const gen = MON.gen;
-  chip("compilazione", "lavoro");
-  const li = passo("Aspetto che GitHub avvii la compilazione…");
-  const linkActions = { url: `https://github.com/${repo}/actions`, testo: "Actions" };
-  let run = null; const limite = Date.now() + 150000;
-  while (!run && Date.now() < limite) {
-    if (gen !== MON.gen) return;
-    try {
-      const q = filtro.sha ? `head_sha=${filtro.sha}&` : "";
-      const { dati } = await gh(`/repos/${repo}/actions/runs?${q}per_page=20`, { permesso: "«Actions: Read»" });
-      run = (dati.workflow_runs || [])
-        .filter(r => /build-apk\.yml$/.test(r.path || "") || r.name === "Build APK")
-        .filter(r => !filtro.dopo || Date.parse(r.created_at) >= filtro.dopo - 60000)
-        .filter(r => !filtro.evento || r.event === filtro.evento)
-        .sort((a, b) => b.id - a.id)[0] || null;
-    } catch (e) {
-      if (e.status === 403 || e.status === 404) {
-        aggiornaPasso(li, "avviso", "Il token non può leggere le Actions, quindi non posso seguire la compilazione da qui (serve «Actions: Read»). È comunque partita: seguila su GitHub →", linkActions);
-        chip(GH.login, "on"); return;
-      }
-    }
-    if (!run) await pausa(5000);
-  }
-  if (gen !== MON.gen) return;
-  if (!run) {
-    aggiornaPasso(li, "avviso", "GitHub non ha avviato la compilazione entro 2 minuti. Nel repository apri Settings → Actions → General, scegli «Allow all actions», salva e premi «Ricompila senza modifiche».", linkActions);
-    chip(GH.login, "on"); return;
-  }
-  aggiornaPasso(li, "ok", `Compilazione n. ${run.run_number} avviata`, { url: run.html_url, testo: "apri su GitHub" });
-  mem.set("localStorage", "creaapk.gh.build", JSON.stringify({ repo, runId: run.id }));
-  await seguiRun(repo, run.id, gen);
-}
 
-async function stimaDurata(repo) {
-  try {
-    const { dati } = await gh(`/repos/${repo}/actions/workflows/build-apk.yml/runs?status=success&per_page=5`);
-    const d = (dati.workflow_runs || []).map(r => Date.parse(r.updated_at) - Date.parse(r.run_started_at || r.created_at))
-      .filter(x => x > 60000).sort((a, b) => a - b);
-    return d.length ? d[Math.floor(d.length / 2)] : 0;
-  } catch (e) { return 0; }
-}
 
-async function seguiRun(repo, runId, gen) {
-  MON.repo = repo; MON.runId = runId; MON.stima = 0; MON.inizio = 0;
-  $("ghFerma").hidden = false; $("ghBuild").hidden = false;
-  stimaDurata(repo).then(x => { MON.stima = x; });
-  clearInterval(MON.orologio);
-  MON.orologio = setInterval(aggiornaOrologio, 1000);
-  let errori = 0;
-  while (gen === MON.gen) {
-    let run, job;
-    try {
-      run = (await gh(`/repos/${repo}/actions/runs/${runId}`)).dati;
-      job = ((await gh(`/repos/${repo}/actions/runs/${runId}/jobs`)).dati.jobs || [])[0];
-      errori = 0;
-    } catch (e) {
-      if (gen !== MON.gen) return;
-      if (e.status === 404 || e.status === 401) { passo(e.message, "errore"); fermaMonitor(); return; }
-      if (++errori === 3) passo("Connessione instabile: continuo a riprovare…", "avviso");
-      await attendiOVisibile(20000); continue;
-    }
-    if (gen !== MON.gen) return;
-    disegnaBuild(run, job);
-    if (run.status === "completed") { await concludi(repo, run, job, gen); return; }
-    await attendiOVisibile(run.status === "in_progress" ? 15000 : 8000);
-  }
-}
 
-const PASSI_NASCOSTI = /^(Set up job|Complete job|Post )/;
-function disegnaBuild(run, job) {
-  MON.inizio = Date.parse(run.run_started_at || run.created_at);
-  MON.fine = run.status === "completed" ? Date.parse(run.updated_at) : 0;
-  const passi = ((job && job.steps) || []).filter(s => !PASSI_NASCOSTI.test(s.name));
-  const statoTesto = { queued: "in coda", waiting: "in attesa", pending: "in attesa", requested: "in coda", in_progress: "in corso" }[run.status]
-    || ({ success: "riuscita", failure: "fallita", cancelled: "fermata" }[run.conclusion] || run.conclusion || run.status);
-  const righe = passi.map(s => {
-    const tipo = s.status === "completed" ? (s.conclusion === "success" ? "ok" : s.conclusion === "skipped" ? "" : "errore")
-      : s.status === "in_progress" ? "corso" : "";
-    const icona = { ok: "✓", errore: "✗", corso: "●" }[tipo] || "○";
-    const dur = s.started_at ? mmss((s.completed_at ? Date.parse(s.completed_at) : Date.now()) - Date.parse(s.started_at)) : "";
-    return `<div class="${tipo}"><i>${icona}</i><span>${esc(s.name)}</span><span>${dur}</span></div>`;
-  }).join("");
-  $("ghBuild").innerHTML = `<div class="build">
-    <div class="testa"><b>Compilazione n. ${run.run_number}</b><span class="chip">${esc(statoTesto)}</span>
-      <span class="tempo" id="ghTempo"></span></div>
-    <progress id="ghProg" max="1" value="0"></progress>
-    <div class="passiBuild">${righe || '<div><i>○</i><span>GitHub sta preparando la macchina…</span></div>'}</div></div>`;
-  MON.passi = passi;
-  aggiornaOrologio();
-}
-function aggiornaOrologio() {
-  const t = $("ghTempo"), p = $("ghProg"); if (!t || !MON.inizio) return;
-  const trascorso = (MON.fine || Date.now()) - MON.inizio;
-  const stima = MON.stima || 30 * 60000;
-  t.textContent = mmss(trascorso) + (MON.fine ? "" : MON.stima ? ` · di solito ~${Math.round(MON.stima / 60000)} min`
-    : " · la prima volta 20–40 min");
-  if (MON.fine) p.value = 1;
-  else {
-    const fatti = (MON.passi || []).filter(s => s.status === "completed").length, tot = (MON.passi || []).length || 1;
-    p.value = Math.max(Math.min(trascorso / stima, 0.97), (fatti / tot) * 0.5);
-  }
-  if (!MON.fine) document.title = `⏳ ${mmss(trascorso)} · Crea APK`;
-}
 
-async function concludi(repo, run, job, gen) {
-  clearInterval(MON.orologio); MON.orologio = null; $("ghFerma").hidden = true;
-  if (run.conclusion === "success") {
-    document.title = "✓ APK pronto · Crea APK";
-    chip("APK pronto", "on");
-    const vista = document.getElementById("v-apk");
-    if (vista && vista.hidden) toast("✓ APK pronto: apri «Crea APK» per scaricarlo");
-    try { navigator.vibrate && navigator.vibrate([120, 80, 120]); } catch (e) { /* niente */ }
-    notificaFine("📱 APK pronto", `Compilazione n. ${run.run_number} riuscita: tocca per scaricarlo.`);
-    let rel = null;
-    for (let i = 0; i < 5 && !rel; i++) {
-      try { rel = (await gh(`/repos/${repo}/releases/tags/apk-${run.run_number}`)).dati; }
-      catch (e) { if (gen !== MON.gen) return; await pausa(3000); }
-    }
-    mostraApk(repo, rel, run);
-    caricaStorico(repo);
-  } else if (run.conclusion === "cancelled") {
-    document.title = "Crea APK"; chip(GH.login, "on");
-    passo("Compilazione fermata. Puoi rilanciarla con «Ricompila senza modifiche».", "avviso");
-  } else {
-    document.title = "✗ Compilazione fallita · Crea APK"; chip("compilazione fallita", "male");
-    notificaFine("✗ APK non compilato", "Tocca per vedere cosa non va.");
-    await mostraErrore(repo, run, job);
-  }
-}
 
 function mostraApk(repo, rel, run) {
   const box = document.createElement("div"); box.className = "apk";
@@ -6199,7 +6052,7 @@ function mostraApk(repo, rel, run) {
   for (const a of apk) {
     const b = document.createElement("button"); b.className = "verde";
     b.textContent = `Scarica APK · ${kb(a.size)}`;
-    b.onclick = () => scaricaApk(repo, a, b);
+    b.onclick = () => CI.scaricaAsset(repo, a, b, "application/vnd.android.package-archive");
     const n = document.createElement("span"); n.className = "nota"; n.textContent = a.name;
     box.append(b, n);
   }
@@ -6226,21 +6079,6 @@ function mostraApk(repo, rel, run) {
   $("ghRisultato").prepend(box);
 }
 
-async function scaricaApk(repo, asset, btn) {
-  const testo = btn.textContent;
-  if (!MON.privato) { window.open(asset.browser_download_url, "_blank"); return; }   // pubblico: link diretto
-  btn.disabled = true; btn.textContent = "Scarico…";
-  try {          // privato: il link diretto chiederebbe l'accesso, quindi passo dalle API con il token
-    const r = await fetch(`${API}/repos/${repo}/releases/assets/${asset.id}`, { cache: "no-store",
-      headers: { Accept: "application/octet-stream", Authorization: "Bearer " + GH.token } });
-    if (!r.ok) throw new Error(r.status);
-    scarica(new Blob([await r.blob()], { type: "application/vnd.android.package-archive" }), asset.name);
-    toast("APK scaricato: aprilo per installarlo");
-  } catch (e) {
-    toast("Download diretto non riuscito: lo apro su GitHub (serve l'accesso al tuo account)");
-    window.open(asset.browser_download_url, "_blank");
-  } finally { btn.disabled = false; btn.textContent = testo; }
-}
 
 const SUGGERIMENTI = [
   [/No matching distribution found for ([\w.-]+)|Could not find a version that satisfies the requirement ([\w.-]+)/i,
@@ -6254,42 +6092,6 @@ const SUGGERIMENTI = [
   [/BUILD FAILED|gradlew/i, () => "Errore nella fase finale (Gradle): spesso dipende dal nome pacchetto o dall'icona. Controlla che l'icona sia un PNG valido e che il nome pacchetto contenga solo lettere minuscole e cifre; per le app HTML, che non ci siano file enormi in www/."]
 ];
 
-async function mostraErrore(repo, run, job) {
-  const fallito = ((job && job.steps) || []).find(s => s.conclusion === "failure");
-  const box = document.createElement("div"); box.className = "errbox";
-  box.innerHTML = `<b style="color:var(--rosso)">✗ Compilazione non riuscita${fallito ? ` al passaggio «${esc(fallito.name)}»` : ""}</b>`;
-  $("ghRisultato").prepend(box);
-  let log = "";
-  if (job) {
-    try {        // GitHub rimanda il log a un altro server: se il browser lo blocca uso il link
-      const r = await fetch(`${API}/repos/${repo}/actions/jobs/${job.id}/logs`, { cache: "no-store",
-        headers: { Authorization: "Bearer " + GH.token } });
-      if (r.ok) log = await r.text();
-    } catch (e) { /* bloccato: resta il link */ }
-  }
-  if (log) {
-    const righe = log.split(/\r?\n/).map(x => x.replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z ?/, "")).filter(x => x.trim());
-    const fine = righe.slice(-60).join("\n");
-    for (const [re, f] of SUGGERIMENTI) {
-      const m = log.match(re);
-      if (m) { const p = document.createElement("span"); p.className = "nota"; p.style.color = "var(--giallo)";
-        p.textContent = "Suggerimento: " + f(m); box.append(p); break; }
-    }
-    const pre = document.createElement("pre"); pre.className = "log"; pre.textContent = fine;
-    const b = document.createElement("button"); b.textContent = "Copia il log (ultime 60 righe)";
-    b.onclick = async () => toast(await copiaTesto(fine) ? "Log copiato: incollalo a Claude" : "Copia non riuscita: seleziona il testo a mano");
-    box.append(pre, b);
-    pre.scrollTop = pre.scrollHeight;
-  } else {
-    const n = document.createElement("span"); n.className = "nota";
-    n.innerHTML = `Apri il log su GitHub → passaggio${fallito ? ` <b>${esc(fallito.name)}</b>` : " con la ✗"} →
-      scorri fino in fondo, copia le ultime 50 righe e incollale a Claude.`;
-    box.append(n);
-  }
-  const a = Object.assign(document.createElement("a"), { className: "btn", target: "_blank", rel: "noopener",
-    href: (job && job.html_url) || run.html_url, textContent: "Apri il log su GitHub" });
-  box.append(a);
-}
 
 async function caricaStorico(repo) {
   try {
@@ -6302,20 +6104,12 @@ async function caricaStorico(repo) {
       const data = new Date(r.published_at || r.created_at).toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" });
       riga.innerHTML = `<span>${esc(r.name || r.tag_name)} · ${data} · ${kb(a.size)}</span>`;
       const b = document.createElement("button"); b.textContent = "scarica";
-      b.onclick = () => scaricaApk(repo, a, b);
+      b.onclick = () => CI.scaricaAsset(repo, a, b, "application/vnd.android.package-archive");
       riga.append(b); $("ghStoricoLista").append(riga);
     }
   } catch (e) { /* facoltativo */ }
 }
 
-async function fermaCompilazione() {
-  if (!MON.runId) return;
-  if (!confirm("Fermare la compilazione in corso?")) return;
-  try {
-    await gh(`/repos/${MON.repo}/actions/runs/${MON.runId}/cancel`, { metodo: "POST", permesso: "«Actions: Read and write»" });
-    toast("Richiesta inviata: GitHub la ferma entro qualche secondo");
-  } catch (e) { passo(e.message, "errore"); }
-}
 
 /* riapertura della pagina: riprende la compilazione rimasta in sospeso */
 async function riprendiMonitor() {
@@ -6332,11 +6126,7 @@ async function riprendiMonitor() {
     } catch (e) { return; }      // repository non ancora creato o senza compilazioni
   }
   if (!GH.repoToccato || !$("ghRepo").value) { $("ghRepo").value = b.repo; GH.repoToccato = true; mem.set("localStorage", "creaapk.gh.repo", b.repo); aggiornaLinkRepo(); }
-  try { MON.privato = !!(await gh(`/repos/${b.repo}`)).dati.private; } catch (e) { return; }
-  fermaMonitor();
-  const gen = MON.gen;
-  passo(`Ultima compilazione su ${b.repo}`, "info", { url: `https://github.com/${b.repo}/actions/runs/${b.runId}`, testo: "apri" });
-  seguiRun(b.repo, b.runId, gen).catch(e => passo(e.message, "errore"));
+  await CI.riprendi(b);
 }
 
 /* ---------- eventi ---------- */
@@ -6350,7 +6140,7 @@ $("ghVisibilita").onchange = () => salva("gh.visibilita", $("ghVisibilita").valu
 $("ghAutoVer").onchange = () => salva("gh.autover", $("ghAutoVer").checked ? "1" : "0");
 $("ghVai").onclick = () => pubblicaECompila(false);
 $("ghRicompila").onclick = () => pubblicaECompila(true);
-$("ghFerma").onclick = fermaCompilazione;
+$("ghFerma").onclick = ferma;
 
 /* ------------------------------------------------------------------
    Avvio: ripristina l'ultima sessione (solo il modo file singolo)

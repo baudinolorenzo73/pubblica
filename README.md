@@ -149,6 +149,17 @@ Le richieste a GitHub non passano mai dalla cache: Pubblica vede sempre lo stato
 
 ## Novità
 
+### 3.17.4
+- Controllo finale del codice: tolta una costante rimasta inutilizzata in Crea APK. Nessun cambiamento visibile.
+
+### 3.17.3
+- **Un solo modo di scrivere su GitHub:** Pubblica, Svuota, Controlla e ripara, EXE e Crea APK usano le stesse funzioni per leggere il ramo, caricare i file, fare il commit «tutto o niente» e attivare GitHub Pages (prima c'erano 4 versioni del commit e 3 dell'attivazione di Pages).
+- **📲 Rendi il sito installabile** ora usa il motore di **🩺 Controlla e ripara**: mostra cosa manca e aggiunge tutto in **un unico commit** (prima erano 5 commit separati), compreso `.nojekyll`.
+
+### 3.17.2
+- **Compilazione su GitHub unica per EXE e APK:** creazione e lettura del repository, invio in un solo commit, avvio a mano, monitoraggio, esito, log d'errore con suggerimento, download dai repository privati e ripresa dopo la riapertura sono ora una sola parte comune (`creaCompilazione`). Tolte circa 30 funzioni doppie; ogni correzione futura vale per entrambi.
+- Crea APK: le richieste di lettura a GitHub ripetono da sole in caso di rete instabile anche durante il monitoraggio; «Ferma» mostra la conferma nell'elenco dei passi come l'EXE.
+
 ### 3.17.1
 - **🔎 Quale scegliere?** nel menu Compila: scegli il file del progetto (ZIP, `.py` o `.html`) e Pubblica lo riconosce (Java Android, Kivy, Python, HTML) e indica il pulsante giusto. Lo stesso riconoscimento vale per i file condivisi da altre app.
 - Pulizia del codice: Crea APK ed EXE usano ora le funzioni comuni di Pubblica (richieste a GitHub con nuovi tentativi, hash dei file, confronto versioni, caricamento in parallelo che si ferma al primo errore). Tolta la vecchia modalità «Crea APK da solo» (token proprio, schermata di accesso nascosta), le variabili CSS e le classi mai usate.
