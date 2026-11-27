@@ -149,6 +149,11 @@ Le richieste a GitHub non passano mai dalla cache: Pubblica vede sempre lo stato
 
 ## Novità
 
+### 3.18.0
+- EXE Windows: selezione automatica dei sorgenti dal repository attivo nel menu; pulsante per ricaricare il repository senza scegliere uno ZIP.
+- Compilazione Windows: opzionale installer `Setup.exe` con icona sul desktop, voce Start e disinstallazione (Inno Setup, installazione per utente).
+- Modalità EXE: disattiva registrazione della PWA locale ed evita l'avviso `sw.js`; versione di riserva visibile senza `versione.js`.
+
 ### 3.17.4
 - Controllo finale del codice: tolta una costante rimasta inutilizzata in Crea APK. Nessun cambiamento visibile.
 
