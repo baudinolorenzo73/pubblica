@@ -56,6 +56,7 @@ flowchart LR
 - **Anteprima** delle differenze prima di inviare; nota per il commit facoltativa.
 - Controlla la versione: se lo ZIP è **più vecchio** di quello online, la pubblicazione si ferma.
 - Rifiuta i file con **chiavi segrete** (`.env`, `.pem`, keystore…) e non tocca mai `CNAME`, `.nojekyll` e la cartella `firma/`.
+- Prima del commit controlla anche il contenuto dei file testuali modificati (fino a 2 MB per file) per alcune firme di token e chiavi private; il risultato non include mai il valore trovato.
 - Con `__patch_only__.txt` nello ZIP invia solo i file modificati e lascia gli altri.
 
 ### 🛠️ Compila
@@ -148,6 +149,22 @@ Le richieste a GitHub non passano mai dalla cache: Pubblica vede sempre lo stato
 - Le regole di sicurezza della pagina (Content-Security-Policy) permettono connessioni solo verso GitHub, i suoi server di file e PyPI.
 
 ## Novità
+
+### 3.19.0
+
+- **Sito e PWA → Controlla e ripara → Collauda il sito online**: confronta l’ultimo deploy riuscito di Pages con il ramo di riferimento e legge lo stato HTTP quando il browser lo permette. Non modifica il repository. Per workflow con ambiente diverso da `github-pages` o con permessi insufficienti il commit può non essere confrontabile. Per HTTP su un dominio personalizzato, apri il sito o usa il test Playwright.
+- **Collaudo Playwright opzionale**: scarica lo ZIP patch, pubblicalo nello stesso repository includendo i workflow, poi apri **Actions → Collaudo sito Pubblica → Run workflow**. Il test usa Chromium con schermo mobile, controlla errori JavaScript, fino a 20 collegamenti interni senza login e ricarica offline delle PWA rilevate. Non pubblica il sito e non verifica tutte le funzioni o i dati offline.
+- **APK ed EXE**: «Riprova job falliti sullo stesso commit» ripete l’esecuzione originale, anche se il ramo è avanzato. Non crea commit; serve Actions → Read and write. «Nuova compilazione dal ramo» resta un’opzione separata.
+
+### 3.18.2
+
+- Preflight locale: più firme di token, file di testo grandi segnalati esplicitamente e controlli strutturali dei workflow; non sostituisce una scansione completa con Gitleaks o actionlint.
+- Errori di compilazione: estratto vicino all'ultima riga di errore, log oscurato per alcuni token e pulsante per ricompilare senza modifiche.
+- APK: file `.sha256` allegato a artifact e release; APK ed EXE mostrano download dell'impronta, se presente, e link al commit di origine.
+
+### 3.18.1
+- Logo ufficiale «Oltre il Sentiero — con Lollo» nell'intestazione, incluso offline. L'icona di Pubblica resta distinta.
+- Prima del commit controlla il contenuto dei file modificati per firme riconoscibili di token GitHub, chiavi Google API e chiavi private. Verifica inoltre che i workflow modificati contengano `on` e `jobs`. Il controllo è locale e non sostituisce Gitleaks o actionlint completi.
 
 ### 3.18.0
 - EXE Windows: selezione automatica dei sorgenti dal repository attivo nel menu; pulsante per ricaricare il repository senza scegliere uno ZIP.
