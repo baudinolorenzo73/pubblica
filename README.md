@@ -69,7 +69,7 @@ flowchart LR
 | ☕ | Progetto ZIP Android Studio Java/Kotlin | APK debug Android | GitHub Actions · Ubuntu (Gradle) |
 | 🪟 | Script `.py`, app HTML (`.html` o ZIP) | EXE Windows | GitHub Actions · Windows (PyInstaller; le app HTML con pywebview + WebView2) |
 
-**☕ APK Java Android:** vai in **Compila → APK da Java Android**, carica lo ZIP completo del progetto Android Studio e seleziona il modulo (normalmente `app`). Premi **Prepara ZIP per compilazione Java**: Pubblica aggiunge `.github/workflows/build-java-apk.yml`. Carica poi lo ZIP preparato in **Pubblica su GitHub** su un repository dedicato, conservando i workflow; il push fa partire la compilazione. Scarica l'APK da **GitHub → Actions → Build Java APK → Artifacts**. Il pacchetto usa una firma debug: per aggiornamenti distribuiti serve una firma stabile. Non funziona su Vega OS.
+**☕ APK Java Android:** seleziona nel menu il repository Android di destinazione. Vai in **Compila → APK da Java Android**, scegli lo ZIP del progetto e il modulo (di solito `app`), poi premi **Prepara e apri anteprima → Pubblica ora**. La patch aggiunge solo `.github/workflows/build-java-apk.yml` come workflow, anche con l'impostazione generale «Conserva»: lascia invariati gli altri workflow e non rimuove file. Serve un token con scrittura su Contents e Workflows. GitHub avvia Gradle dal commit; l'APK debug e la sua impronta si scaricano da **Actions → Build Java APK → esecuzione riuscita → Artifacts → java-android-debug-apk**. Se non ci sono modifiche da inviare, usa «Run workflow» su GitHub. Per aggiornamenti distribuiti serve una firma stabile. Non funziona su Vega OS.
 
 **🪟 EXE per Windows** in dettaglio:
 - accetta **script Python** e **app HTML**: capisce da solo cos'è (con `index.html` è un'app HTML; se nello ZIP ci sono sia pagine sia `.py`, te lo chiede);
@@ -124,9 +124,9 @@ In **⚙ Impostazioni → Accesso**, il pulsante «Controlla il mio token» dice
 
 ## Aggiornare Pubblica
 
-1. Aumenta il numero in `versione.js` **e** in `versione.json` (es. da `3.17.0` a `3.17.1`). Senza questo passo i telefoni non vedono l'aggiornamento.
+1. Aumenta il numero in `versione.js` **e** in `versione.json` (e il numero di riserva in `index.html`). Senza questo passo i dispositivi potrebbero non vedere l'aggiornamento.
 2. Pubblica il nuovo ZIP con Pubblica stessa.
-3. Alla riapertura compare **⬆ Aggiorna alla 3.17.1** (oppure tocca **↻ Controlla aggiornamenti**).
+3. Alla riapertura compare **⬆ Aggiorna** con il nuovo numero (oppure tocca **↻ Controlla aggiornamenti**).
 
 ## Come è fatta
 
@@ -149,6 +149,16 @@ Le richieste a GitHub non passano mai dalla cache: Pubblica vede sempre lo stato
 - Le regole di sicurezza della pagina (Content-Security-Policy) permettono connessioni solo verso GitHub, i suoi server di file e PyPI.
 
 ## Novità
+
+### 3.19.2
+
+- Il pulsante «Installa» resta visibile sul sito HTTPS anche quando il browser non invia la richiesta di installazione: spiega come aggiungere la PWA alla schermata Home Android/iPhone o installarla da Edge/Chrome su Windows. Il collegamento desktop Windows si crea dalle opzioni del browser, non può essere forzato dalla pagina.
+- Per vedere una nuova versione su tablet e PC occorre pubblicare **tutti** i file sul repository GitHub Pages, compresi `versione.js`, `versione.json`, `sw.js` e `index.html`; lo ZIP scaricato da solo non aggiorna l'app installata.
+
+### 3.19.1
+
+- Java Android: passaggio diretto all’anteprima, workflow Java incluso senza modificare le preferenze, nessuna eliminazione e link alla compilazione.
+- Gradle: controllo del wrapper e raccolta ricorsiva degli APK debug, inclusi quelli con varianti di prodotto; messaggio esplicito quando non viene prodotto nessun APK.
 
 ### 3.19.0
 

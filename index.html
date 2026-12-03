@@ -349,8 +349,8 @@ footer::before{content:"";display:block;height:1px;max-width:860px;margin:0 auto
     <div id="java-esito" aria-live="polite" style="margin-top:12px"></div>
     <label class="campo" for="java-modulo">Modulo Android da compilare
       <input id="java-modulo" value="app" placeholder="app" autocapitalize="off" spellcheck="false"></label>
-    <div class="riga"><button type="button" class="primario" id="java-prepara" disabled>Prepara ZIP per compilazione Java</button><button type="button" id="java-pubblica" disabled>Vai a Pubblica su GitHub</button></div>
-    <p class="nota">1. Prepara e salva il nuovo ZIP. 2. Usa <b>Pubblica su GitHub</b> con un repository dedicato; conserva i workflow. 3. GitHub Actions compila un APK debug. 4. Scaricalo da <b>Actions → Build Java APK → Artifacts</b>. Il pulsante non invia nulla senza la tua conferma.</p>
+    <div class="riga"><button type="button" class="primario" id="java-pubblica" disabled>Prepara e apri anteprima</button><button type="button" id="java-prepara" disabled>Scarica ZIP preparato</button></div>
+    <p class="nota">Seleziona nel menu il repository Android di destinazione. L’anteprima include solo il workflow Java necessario, anche se hai scelto di conservare i workflow. Non rimuove file o altri workflow. Solo «Pubblica ora» invia il progetto: GitHub Actions compila l’APK debug e lo mette in <b>Build Java APK → Artifacts</b>.</p>
     <p class="nota">Per l'aggiornamento dell'app sul dispositivo servirà una firma coerente; le build debug di GitHub non sono adatte a distribuire aggiornamenti permanenti.</p>
   </div>
 </section>
@@ -957,10 +957,12 @@ pip install --upgrade buildozer "cython==0.29.33" setuptools</pre></li>
     <input id="in-cfg" type="file" accept=".json,application/json" hidden>
     <div id="esito-cfg" aria-live="polite"></div>
     <details>
-      <summary>Installare l'app sul telefono</summary>
+      <summary>Installare l'app su Android o Windows</summary>
       <ol>
         <li>Apri la pagina da GitHub Pages (indirizzo che inizia con <code>https://</code>), non come file.</li>
-        <li>Premi <b>📲 Installa</b> in alto. Se il pulsante non compare: menu ⋮ di Chrome → «Installa app» o «Aggiungi a schermata Home».</li>
+        <li>Premi <b>📲 Installa</b> in alto. Se il browser non offre la finestra, il pulsante indica il percorso nel suo menu.</li>
+        <li>Su Android: Chrome → ⋮ → «Aggiungi a schermata Home» → «Installa». Su Windows: Edge → ⋯ → «App» → «Installa questo sito come app», poi scegli «Crea collegamento sul desktop»; Chrome offre l'installazione dal proprio menu.</li>
+        <li>Su iPhone o iPad: Safari → Condividi → «Aggiungi alla schermata Home».</li>
         <li>L'app si apre anche senza rete; per pubblicare serve comunque internet.</li>
         <li>Quando pubblichi una versione nuova (numero cambiato in <code>versione.js</code>), compare <b>⬆ Aggiorna</b>: premilo e l'app si ricarica.</li>
       </ol>
@@ -1108,6 +1110,10 @@ const REPO_BOTANICO = 'baudinolorenzo73/Scheda-botanica-pro';
 const PROPRIETARIO = 'baudinolorenzo73';
 const API = 'https://api.github.com';
 const WF = '.github/workflows/';
+const WF_JAVA = WF + 'build-java-apk.yml';
+const MARCATORE_JAVA = '__pubblica_java_build__.txt';
+const moduloJavaValido = (m) => /^[A-Za-z][A-Za-z0-9_-]*$/.test(m);
+const WRAPPER_JAVA = ['gradlew', 'gradle/wrapper/gradle-wrapper.jar', 'gradle/wrapper/gradle-wrapper.properties'];
 const ATTESA_MAX = 120000; // ms: oltre questo tempo una richiesta a GitHub viene interrotta
 const TENTATIVI = 3;        // richieste ripetute in caso di rete instabile o limiti temporanei di GitHub
 // Cartelle di servizio mai pubblicate: vengono saltate senza errore.
@@ -1445,21 +1451,38 @@ async function sorgenteDa(files) {
   let modalita = completo ? 'zip' : 'file';
   const marcatore = voci.find((v) => v.path === '__patch_only__.txt');
   if (marcatore) { modalita = 'patch'; voci = voci.filter((v) => v !== marcatore); }
+  const marcatoreJava = voci.find((v) => v.path === MARCATORE_JAVA);
+  let java = '';
+  if (marcatoreJava) {
+    const m = /^PUBBLICA_JAVA_APK_V1\r?\n([A-Za-z][A-Za-z0-9_-]*)\r?\n?$/.exec(testoUtf8(marcatoreJava.dati));
+    const w = voci.find((v) => v.path === WF_JAVA);
+    if (!m || !w || testoUtf8(w.dati) !== workflowJava(m[1])) {
+      throw new Error('Pacchetto Java non valido o workflow modificato: rigenera lo ZIP in «APK da Java Android».');
+    }
+    java = m[1];
+    modalita = 'patch'; // mai rimuovere file usando questo flusso
+    voci = voci.filter((v) => v !== marcatoreJava && (!v.path.startsWith(WF) || v.path === WF_JAVA));
+  }
   // .gitignore nella radice: i file esclusi non vengono pubblicati (e, più avanti, nemmeno rimossi da GitHub)
   let regole = [], ignoratiGit = 0;
   const gi = voci.find((v) => v.path === '.gitignore');
   if (CFG.gitignore && gi) {
     regole = regoleGitignore(testoUtf8(gi.dati));
     voci = voci.filter((v) => {
-      if (v === gi || !regole.some((re) => re.test(v.path))) return true;
+      if (v === gi || (java && [WF_JAVA, ...WRAPPER_JAVA].includes(v.path)) || !regole.some((re) => re.test(v.path))) return true;
       ignoratiGit++; return false;
     });
   }
   if (!voci.length) throw new Error('Non c\'è nessun file da pubblicare.' + (ignoratiGit ? ' Il .gitignore esclude tutti i file: controllalo o disattiva la regola in Impostazioni.' : ''));
   const mappa = new Map();
   for (const v of voci) mappa.set(v.path, { dati: v.dati, eseg: v.eseg, sha: await shaBlob(v.dati) });
+  if (java && (!['settings.gradle', 'settings.gradle.kts'].some((p) => mappa.has(p))
+      || !['build.gradle', 'build.gradle.kts'].some((p) => mappa.has(java + '/' + p))
+      || !mappa.has(java + '/src/main/AndroidManifest.xml'))) {
+    throw new Error('Pacchetto Java incompleto: controlla lo ZIP e che .gitignore non escluda i file Gradle o il manifest.');
+  }
   return {
-    nome, modalita, files: mappa, completo: modalita === 'zip', ignorati, note,
+    nome, modalita, files: mappa, completo: modalita === 'zip', ignorati, note, java,
     saltati: stat.saltati, regole, ignoratiGit,
     cartella: rad.cartella, // cartella esterna tolta dai percorsi ('' = nessuna)
     notaCartella: !daCartella && !!rad.cartella, // per una cartella scelta il nome in testa è atteso: nessuna nota
@@ -1555,7 +1578,10 @@ function calcola(includiWf) {
       ? (wfSrc.length !== wfRepo.length || wfSrc.some(([p, f]) => m.get(p) !== f.sha))
       : wfSrc.some(([p, f]) => m.get(p) !== f.sha);
   }
-  if (!includiWf) voci = voci.filter(([p]) => !p.startsWith(WF));
+  if (src.java) {
+    if (!voci.some(([p]) => p === WF_JAVA)) throw new Error('Impossibile includere il workflow Java nella radice di questo repository.');
+    voci = voci.filter(([p]) => !p.startsWith(WF) || p === WF_JAVA);
+  } else if (!includiWf) voci = voci.filter(([p]) => !p.startsWith(WF));
   const presenti = new Set(voci.map(([p]) => p));
   const aggiunti = [], modificati = [], eliminati = [];
   for (const [p, f] of voci) {
@@ -1563,7 +1589,7 @@ function calcola(includiWf) {
     if (!t) aggiunti.push(p); else if (t.sha !== f.sha) modificati.push(p);
   }
   const conservati = []; // file che uno ZIP completo rimuoverebbe, ma che restano (protetti o esclusi dal .gitignore)
-  if (src.completo) {
+  if (src.completo && !src.java) {
     const protetti = new Set(listaProtetti());
     const regole = src.regole || [];
     const ambito = src.ambito ? src.ambito + '/' : ''; // ZIP di una sola cartella del repository: si tocca solo quella
@@ -1650,13 +1676,12 @@ async function analizza({ rapidaPermessa = true } = {}) {
       }
     }
     const calc = calcola(CFG.workflow === 'includi');
-    verificaContenuto(new Map([...src.files].filter(([p]) =>
-      (calc.aggiunti.includes(p) || calc.modificati.includes(p)) &&
-      (!p.startsWith(WF) || CFG.workflow === 'includi'))));
+    const cambiati = new Set([...calc.aggiunti, ...calc.modificati]);
+    verificaContenuto(new Map([...src.files].filter(([p]) => cambiati.has(p))));
     await verificaVersione(calc.blob);
     S.calc = calc;
     mostra();
-    rapido = rapidaPermessa && CFG.rapida && !CFG.chiediNota
+    rapido = !src.java && rapidaPermessa && CFG.rapida && !CFG.chiediNota
       && calc.eliminati.length === 0 && calc.aggiunti.length + calc.modificati.length > 0;
   } catch (e) {
     S.calc = null;
@@ -1683,7 +1708,8 @@ function mostra() {
   if (c.conservati.length) note.push(`${c.conservati.length} file su GitHub restano perché protetti o esclusi dal .gitignore: ${c.conservati.slice(0, 5).join(', ')}${c.conservati.length > 5 ? '…' : ''}.`);
   if (S.versioneNuova) note.push('Versione ' + S.versioneNuova + '.');
   if (c.sub.length) note.push('Submodule conservati: ' + c.sub.join(', ') + '.');
-  if (c.wfDiversi) note.push(CFG.workflow === 'includi' ? 'Workflow: modifiche incluse (da impostazioni).' : 'Workflow: quelli già pubblicati restano invariati (da impostazioni).');
+  if (S.src.java) note.push('APK Java (modulo ' + S.src.java + '): ' + (c.modificati.includes(WF_JAVA) ? 'sostituisce build-java-apk.yml' : c.aggiunti.includes(WF_JAVA) ? 'aggiunge build-java-apk.yml' : 'workflow già presente') + '. Gli altri workflow restano invariati.');
+  else if (c.wfDiversi) note.push(CFG.workflow === 'includi' ? 'Workflow: modifiche incluse (da impostazioni).' : 'Workflow: quelli già pubblicati restano invariati (da impostazioni).');
   if (S.src.ignorati) note.push(`${S.src.ignorati} file scelti insieme allo ZIP sono stati ignorati.`);
   $('#riassunto').innerHTML = `<p style="margin:0"><b>${esc(S.src.nome)}</b> → <b>${esc(S.ctx.repo)}</b> (${esc(S.ctx.ramo)})</p><p class="nota">${esc(note.join(' '))}</p>`;
   $('#conta').innerHTML = `<span class="a">${c.aggiunti.length} nuovi</span><span class="m">${c.modificati.length} modificati</span><span class="e">${c.eliminati.length} rimossi</span>`;
@@ -1694,7 +1720,10 @@ function mostra() {
   $('#box-elimina').hidden = !serveConferma; $('#in-elimina').value = '';
   if (serveConferma) $('#lab-elimina').textContent = `Lo ZIP completo rimuoverebbe ${c.eliminati.length} file tracciati. Per autorizzare le rimozioni scrivi ELIMINA:`;
   pulisci('#esito-pubblica');
-  if (!tot) msg('#esito-pubblica', 'inf', 'Nessuna differenza da pubblicare.');
+  if (!tot) {
+    msg('#esito-pubblica', 'inf', 'Nessuna differenza da pubblicare.');
+    if (S.src.java) mostraEsitoJava('#esito-pubblica', S.ctx.repo, false);
+  }
   $('#btn-pubblica').disabled = !tot;
   $('#box-nota').hidden = !CFG.chiediNota;
   if (CFG.chiediNota) $('#nota').value = testoNota();
@@ -1722,6 +1751,7 @@ async function pubblica() {
   if (S.occupato || !S.calc || !S.src || !S.ctx) return;
   if (!TOKEN) { pulisci('#esito-pubblica'); return msg('#esito-pubblica', 'err', '✗ Manca il token: inseriscilo in Impostazioni → Accesso.'); }
   const c = S.calc, src = S.src, ctx = S.ctx, repo = ctx.repo; // copie locali: lo stato non cambia a metà
+  if (src.java && c.modificati.includes(WF_JAVA) && !confirm('Sostituire il workflow Build Java APK in ' + repo + '? Gli altri workflow resteranno invariati.')) return;
   if (c.eliminati.length > CFG.soglia && $('#in-elimina').value.trim() !== 'ELIMINA') {
     pulisci('#esito-pubblica'); return msg('#esito-pubblica', 'err', 'Per autorizzare le eliminazioni scrivi ELIMINA nel campo qui sopra.');
   }
@@ -1762,8 +1792,11 @@ async function pubblica() {
     const commit = { sha: await scriviCommit(repo, ctx, voci, nota, { segnale, avanza: () => { barra.value++; }, primaDelRamo: () => { ferma.hidden = true; } }) };
     barra.value = totale;
     msg('#esito-pubblica', 'ok', '✓ Pubblicazione completata: ' + commit.sha.slice(0, 7));
-    avviaContoApri();
-    $('#esito-pubblica').append(await pannelloApri(repo, ctx.ramo, commit.sha));
+    if (src.java) mostraEsitoJava('#esito-pubblica', repo, true);
+    else {
+      avviaContoApri();
+      $('#esito-pubblica').append(await pannelloApri(repo, ctx.ramo, commit.sha));
+    }
     // Lavoro concluso: l'esito resta visibile, ma non si può ripubblicare la stessa analisi.
     S.src = null; S.calc = null; S.ctx = null; S.perRepo = '';
     $('#box-elimina').hidden = true; $('#box-nota').hidden = true;
@@ -1772,7 +1805,8 @@ async function pubblica() {
       msg('#esito-pubblica', 'inf', 'Invio interrotto: su GitHub non è cambiato nulla. Puoi pubblicare di nuovo quando vuoi.');
       $('#btn-pubblica').disabled = false;
     } else if (!rianalizza) {
-      msg('#esito-pubblica', 'err', '✗ ' + e.message + (e.status === 422 ? ' Riprova: riseleziona i file per rianalizzare.' : ''));
+      const aiuto = src.java && [403, 404, 422].includes(e.status) ? ' Per inviare il workflow verifica i permessi Contents e Workflows (scrittura) e le regole del ramo.' : '';
+      msg('#esito-pubblica', 'err', '✗ ' + e.message + aiuto + (e.status === 422 ? ' Riprova: riseleziona i file per rianalizzare.' : ''));
       $('#btn-pubblica').disabled = false;
     }
   } finally { barra.hidden = true; ferma.hidden = true; S.ferma = null; occupato(false); }
@@ -1781,6 +1815,12 @@ async function pubblica() {
     await analizza({ rapidaPermessa: false });
     msg('#esito-analisi', 'avv', 'GitHub era cambiato dopo l\'analisi: ho rifatto il confronto. Controlla l\'anteprima e premi di nuovo «Pubblica ora».');
   }
+}
+function mostraEsitoJava(out, repo, inviato) {
+  msg(out, 'inf', (inviato ? 'GitHub Actions avvia la compilazione dal commit appena inviato. ' : 'Per ricompilare, usa «Run workflow» su GitHub. ')
+    + 'Apri l’esecuzione: se è riuscita, sotto Artifacts scarica java-android-debug-apk e apri lo ZIP per ottenere l’APK.');
+  $(out).append(Object.assign(document.createElement('a'), { className: 'btn', target: '_blank', rel: 'noopener',
+    href: `https://github.com/${repo}/actions/workflows/build-java-apk.yml`, textContent: 'Apri compilazioni Java su GitHub' }));
 }
 
 /* ---------- collegamenti ---------- */
@@ -2769,27 +2809,44 @@ $('#btn-reset').addEventListener('click', () => {
 /* ---------- app installabile (PWA): installa, aggiorna, numero di versione ----------
    Funziona solo se la pagina è aperta da https:// (es. GitHub Pages) con sw.js e
    manifest.webmanifest accanto. Aperta come file resta una pagina normale. */
-const VERSIONE = self.VERSIONE || '3.19.0'; // fallback anche senza versione.js nell'EXE
+const VERSIONE = self.VERSIONE || '3.19.2'; // fallback anche senza versione.js nell'EXE
 document.querySelectorAll('.num-versione').forEach((e) => { e.textContent = VERSIONE; });
 // reg = registrazione del service worker, nuovo = versione scaricata in attesa, richiesta = invito a installare
 const PWA = { reg: null, nuovo: null, richiesta: null, aggiornando: false };
 const statoApp = (t) => { $('#stato-app').textContent = t; };
 
-// Chrome segnala che l'app si può installare: al posto del suo banner si mostra il pulsante «Installa».
+const inAppInstallata = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+// Chrome/Edge possono offrire la finestra nativa; il pulsante resta disponibile anche negli altri browser per spiegare come procedere.
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
-  PWA.richiesta = e; $('#btn-installa').hidden = false;
+  PWA.richiesta = e;
+  if (!inAppInstallata()) $('#btn-installa').hidden = false;
 });
 window.addEventListener('appinstalled', () => {
   PWA.richiesta = null; $('#btn-installa').hidden = true;
-  statoApp('✓ App installata: la trovi tra le app del telefono.');
+  statoApp('✓ App installata: la trovi tra le app del dispositivo. Su Windows puoi creare il collegamento sul desktop dalle opzioni di Edge.');
 });
 $('#btn-installa').addEventListener('click', async () => {
-  if (!PWA.richiesta) return;
-  PWA.richiesta.prompt();
-  const { outcome } = await PWA.richiesta.userChoice;
-  PWA.richiesta = null; $('#btn-installa').hidden = true;
-  if (outcome !== 'accepted') statoApp('Installazione annullata: puoi farla quando vuoi dal menu ⋮ di Chrome → «Installa app».');
+  if (inAppInstallata()) { $('#btn-installa').hidden = true; statoApp('L’app è già installata su questo dispositivo.'); return; }
+  if (PWA.richiesta) {
+    const richiesta = PWA.richiesta;
+    PWA.richiesta = null; // la finestra nativa si può usare una sola volta
+    try {
+      await richiesta.prompt();
+      const { outcome } = await richiesta.userChoice;
+      if (outcome !== 'accepted') statoApp('Installazione annullata. Puoi riprovare dal menu del browser.');
+    } catch { statoApp('Il browser non ha aperto l’installazione. Usa il suo menu per installare il sito.'); }
+    return;
+  }
+  if (!window.isSecureContext || location.protocol !== 'https:') {
+    statoApp('Apri l’indirizzo HTTPS di Pubblica su GitHub Pages: un file HTML locale non si può installare come PWA.');
+  } else if (/iPad|iPhone|iPod/.test(navigator.userAgent)) {
+    statoApp('Su iPhone/iPad: apri questa pagina in Safari → Condividi → Aggiungi alla schermata Home.');
+  } else if (/Android/.test(navigator.userAgent)) {
+    statoApp('Su Android: apri questa pagina in Chrome → ⋮ → Aggiungi a schermata Home → Installa. Se sei nell’app ChatGPT, apri prima nel browser.');
+  } else {
+    statoApp('Su Windows: in Edge apri ⋯ → App → Installa questo sito come app; poi scegli Crea collegamento sul desktop. In Chrome usa ⋮ → Installa pagina come app.');
+  }
 });
 
 /* Chiede il numero di versione a un service worker (risponde quello di versione.js). */
@@ -2834,6 +2891,7 @@ async function avviaPWA() {
     statoApp('Versione Windows: installazione PWA non necessaria.');
     return;
   }
+  if (location.protocol === 'https:' && !inAppInstallata()) $('#btn-installa').hidden = false;
   if (!('serviceWorker' in navigator) || !window.isSecureContext || !/^https?:$/.test(location.protocol)) return;
   // Il nuovo service worker ha preso il controllo: si ricarica solo se l'hai chiesto tu con «Aggiorna».
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (PWA.aggiornando) location.reload(); });
@@ -6520,44 +6578,10 @@ $("ghFerma").onclick = ferma;
 })();
 </script>
 <script>
-/* Java Android: prepara il progetto per la compilazione GitHub senza pubblicarlo. */
-(() => {
-  'use strict';
-  const q = id => document.getElementById(id);
-  let sorgente = null;
-  q('java-scegli').addEventListener('click', () => q('java-file').click());
-  q('java-pubblica').addEventListener('click', () => vai('pubblica'));
-  function esito(t, errore = false) {
-    q('java-esito').textContent = t;
-    q('java-esito').style.color = errore ? 'var(--ruggine)' : 'var(--ok)';
-  }
-  q('java-file').addEventListener('change', async e => {
-    sorgente = null;
-    q('java-prepara').disabled = true;
-    q('java-pubblica').disabled = true;
-    const f = e.target.files[0];
-    if (!f) return;
-    if (!/\.zip$/i.test(f.name) || f.size > 40 * 1024 * 1024) { esito('Scegli uno ZIP Android Studio fino a 40 MB.', true); return; }
-    try {
-      const zip = await JSZip.loadAsync(f, {checkCRC32:true});
-      const files = Object.keys(zip.files).filter(p => !zip.files[p].dir);
-      if (files.some(p => p.includes('\\') || p.startsWith('/') || p.split('/').includes('..')))
-        throw Error('Percorsi non sicuri nello ZIP.');
-      const radici = new Set(files.map(p => p.split('/')[0]));
-      const prefix = radici.size === 1 && !files.some(p => !p.includes('/')) ? [...radici][0] + '/' : '';
-      const paths = files.map(p => p.slice(prefix.length));
-      if (!paths.some(p => /^(settings\.gradle(\.kts)?)$/.test(p))) throw Error('Manca settings.gradle: non è un progetto Android Studio completo.');
-      if (!paths.some(p => /^(build\.gradle(\.kts)?)$/.test(p))) throw Error('Manca build.gradle nella radice.');
-      if (!paths.some(p => /AndroidManifest\.xml$/.test(p))) throw Error('Manca AndroidManifest.xml.');
-      if (!paths.some(p => /src\/main\/.*\.(java|kt)$/.test(p))) throw Error('Mancano sorgenti Java/Kotlin sotto src/main.');
-      if (paths.some(p => /(^|\/)(\.env|.*\.jks|.*\.keystore|id_rsa|.*\.pem)$/.test(p)))
-        throw Error('Lo ZIP include potenziali segreti o chiavi: rimuovili prima di pubblicare.');
-      sorgente = { zip, prefix, paths, nome:f.name };
-      q('java-prepara').disabled = false;
-      esito('Progetto rilevato: ' + f.name + ' · ' + paths.length + ' file. Pronto per creare il workflow Gradle.');
-    } catch (err) { esito('Errore: ' + err.message, true); }
-  });
-  const workflow = module => `name: Build Java APK
+/* Java Android: prepara un workflow limitato al modulo indicato, senza pubblicare automaticamente. */
+function workflowJava(modulo) {
+  if (!moduloJavaValido(modulo)) throw new Error('Nome modulo Android non valido.');
+  return `name: Build Java APK
 on:
   push:
   workflow_dispatch:
@@ -6569,6 +6593,8 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -6580,46 +6606,110 @@ jobs:
       - name: Compila APK debug
         run: |
           if [ -f gradlew ]; then
-            chmod +x ./gradlew
-            ./gradlew :${module}:assembleDebug --no-daemon
+            test -f gradle/wrapper/gradle-wrapper.jar && test -f gradle/wrapper/gradle-wrapper.properties || { echo "Gradle Wrapper incompleto."; exit 1; }
+            bash ./gradlew :${modulo}:assembleDebug --no-daemon --stacktrace
           else
-            gradle :${module}:assembleDebug --no-daemon
+            gradle :${modulo}:assembleDebug --no-daemon --stacktrace
           fi
-      - name: Impronta SHA-256
+      - name: Raccogli APK e impronte SHA-256
         run: |
-          cd '${module}/build/outputs/apk/debug'
-          for f in *.apk; do sha256sum "$f" > "$f.sha256"; done
+          origine='${modulo}/build/outputs/apk'
+          [ -d "$origine" ] || { echo "Gradle non ha creato la cartella degli APK: $origine"; exit 1; }
+          destinazione="$RUNNER_TEMP/pubblica-java-apk"
+          prodotti=0
+          while IFS= read -r -d '' apk; do
+            relativo="\${apk#"$origine"/}"
+            cartella="$destinazione/$(dirname "$relativo")"
+            nome="$(basename "$apk")"
+            mkdir -p "$cartella"
+            cp -- "$apk" "$cartella/$nome"
+            (cd "$cartella" && sha256sum -- "$nome" > "$nome.sha256")
+            prodotti=$((prodotti + 1))
+          done < <(find "$origine" -type f -name '*.apk' -print0)
+          [ "$prodotti" -gt 0 ] || { echo "Gradle ha terminato, ma non ha prodotto alcun file .apk."; exit 1; }
+          echo "APK pronti: $prodotti"
       - uses: actions/upload-artifact@v4
         with:
           name: java-android-debug-apk
-          path: '${module}/build/outputs/apk/debug/*'
+          path: \${{ runner.temp }}/pubblica-java-apk/
           if-no-files-found: error
 `;
-  q('java-prepara').addEventListener('click', async () => {
-    if (!sorgente) return;
-    const modulo = q('java-modulo').value.trim();
-    if (!/^[a-zA-Z][a-zA-Z0-9_-]*$/.test(modulo)) { esito('Il modulo deve avere un nome semplice (es. app).', true); return; }
-    const {zip,prefix,paths,nome} = sorgente;
-    if (!paths.some(p => p === modulo + '/build.gradle' || p === modulo + '/build.gradle.kts')) {
-      esito('Modulo ' + modulo + ' non trovato. Controlla il nome.', true); return;
-    }
+}
+
+(() => {
+  'use strict';
+  const q = id => document.getElementById(id);
+  let sorgente = null, lettura = 0;
+  const pulsanti = (attivi) => { q('java-prepara').disabled = q('java-pubblica').disabled = !attivi; };
+  q('java-scegli').addEventListener('click', () => q('java-file').click());
+  function esito(t, errore = false) {
+    q('java-esito').textContent = t;
+    q('java-esito').style.color = errore ? 'var(--ruggine)' : 'var(--ok)';
+  }
+  q('java-file').addEventListener('change', async e => {
+    const id = ++lettura;
+    sorgente = null; pulsanti(false); esito('');
+    const f = e.target.files[0];
+    if (!f) return;
+    e.target.value = '';
+    if (!/\.zip$/i.test(f.name) || f.size > 40 * 1024 * 1024) { esito('Scegli uno ZIP Android Studio fino a 40 MB.', true); return; }
     try {
+      const zip = await JSZip.loadAsync(await f.arrayBuffer(), { checkCRC32: true });
+      if (id !== lettura) return;
+      const files = Object.keys(zip.files).filter(p => !zip.files[p].dir && !p.startsWith('__MACOSX/') && p.split('/').pop() !== '.DS_Store');
+      if (files.some(p => {
+        const z = zip.files[p], originale = z.unsafeOriginalName || p;
+        return /(^[A-Za-z]:|^\/|\\|(?:^|\/)\.\.(?:\/|$))/.test(originale) || (z.unixPermissions & 0o170000) === 0o120000;
+      })) throw Error('Percorsi non sicuri o collegamenti simbolici nello ZIP.');
+      const radici = new Set(files.map(p => p.split('/')[0]));
+      const prefix = radici.size === 1 && files.every(p => p.includes('/')) ? [...radici][0] + '/' : '';
+      const paths = files.map(p => p.slice(prefix.length));
+      if (!paths.some(p => /^settings\.gradle(?:\.kts)?$/.test(p))) throw Error('Manca settings.gradle: serve lo ZIP del progetto Android Studio.');
+      const moduli = paths.filter(p => /^[A-Za-z][A-Za-z0-9_-]*\/build\.gradle(?:\.kts)?$/.test(p))
+        .map(p => p.split('/')[0]).filter(m => paths.includes(m + '/src/main/AndroidManifest.xml'));
+      if (!moduli.length) throw Error('Non trovo un modulo Android con build.gradle e src/main/AndroidManifest.xml.');
+      if (!moduli.includes(q('java-modulo').value.trim())) q('java-modulo').value = moduli.includes('app') ? 'app' : moduli[0];
+      if (WRAPPER_JAVA.some(p => paths.includes(p)) && !WRAPPER_JAVA.every(p => paths.includes(p))) throw Error('Gradle Wrapper incompleto nello ZIP: includi gradlew, gradle-wrapper.jar e gradle-wrapper.properties.');
+      sorgente = { zip, prefix, paths, moduli, nome: f.name };
+      pulsanti(true);
+      esito('Progetto rilevato: ' + f.name + ' · moduli Android: ' + [...new Set(moduli)].join(', ') + '.');
+    } catch (err) { if (id === lettura) esito('Errore: ' + err.message, true); }
+  });
+  async function prepara(inviaAnteprima) {
+    if (!sorgente) return;
+    const id = lettura, modulo = q('java-modulo').value.trim();
+    const {zip,prefix,paths,moduli,nome} = sorgente;
+    if (!moduli.includes(modulo)) { esito('Modulo Android non trovato. Usa uno di questi: ' + moduli.join(', '), true); return; }
+    pulsanti(false);
+    try {
+      const repo = inviaAnteprima ? repoScelto() : '';
       const dest = new JSZip();
       for (const p of paths) {
-        if (/^(\.git\/|\.gradle\/|build\/|.*\/build\/|.*\/\.gradle\/|local\.properties$)/.test(p)) continue;
+        if (p === MARCATORE_JAVA || p === '__patch_only__.txt' || p.startsWith(WF) || /(^|\/)(\.git|\.gradle|\.idea|build|node_modules)(\/|$)|(^|\/)local\.properties$/.test(p)) continue;
+        verificaVoce(p);
         dest.file(p, await zip.file(prefix + p).async('uint8array'));
       }
-      const wf = '.github/workflows/build-java-apk.yml';
-      if (paths.includes(wf) && !confirm('Esiste già un workflow Java. Sostituire solo build-java-apk.yml?')) return;
-      dest.file(wf, workflow(modulo));
-      const blob = await dest.generateAsync({type:'blob', compression:'DEFLATE', compressionOptions:{level:6}});
+      dest.file('__patch_only__.txt', 'Pacchetto Java: non rimuove file già pubblicati.\n');
+      dest.file(MARCATORE_JAVA, 'PUBBLICA_JAVA_APK_V1\n' + modulo + '\n');
+      dest.file(WF_JAVA, workflowJava(modulo));
+      const blob = await dest.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
+      if (id !== lettura) return;
+      const nomeZip = nome.replace(/(?:-Java-APK-pronto)*\.zip$/i, '') + '-Java-APK-pronto.zip';
+      if (inviaAnteprima) {
+        if (repo !== repoScelto() || VISTA_ORA !== 'java' || S.occupato) throw Error('La schermata o il repository selezionato sono cambiati: riprova.');
+        vai('pubblica');
+        mettiNelCampo('in-file', [new File([blob], nomeZip, { type: 'application/zip' })]);
+        return;
+      }
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob); a.download = nome.replace(/\.zip$/i,'') + '-Java-APK-pronto.zip';
+      a.href = URL.createObjectURL(blob); a.download = nomeZip;
       document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-      q('java-pubblica').disabled = false;
-      esito('ZIP pronto. Ora scegli «Vai a Pubblica su GitHub» e carica il nuovo ZIP in un repository dedicato.');
-    } catch(err) { esito('Impossibile creare ZIP: ' + err.message, true); }
-  });
+      esito('ZIP pronto. Caricalo in «Pubblica su GitHub» dalla 3.19.1 in poi, oppure usa «Prepara e apri anteprima».');
+    } catch(err) { if (id === lettura) esito('Impossibile preparare il progetto: ' + err.message, true); }
+    finally { if (id === lettura) pulsanti(true); }
+  }
+  q('java-prepara').addEventListener('click', () => prepara(false));
+  q('java-pubblica').addEventListener('click', () => prepara(true));
 })();
 </script>
 </body>
