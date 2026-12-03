@@ -30,7 +30,7 @@ Il lavoro pesante lo fa GitHub, gratis: il telefono invia solo i file e ti mostr
 |---|---|---|
 | 🚀 | **Pubblica su GitHub** | Scegli uno ZIP, dei file o una cartella. Pubblica mostra cosa aggiunge, modifica e toglie, poi invia tutto in **un solo commit** (tutto o niente). |
 | 🛠️ | **Compila** | 📱 APK da Python o HTML · 🐍 APK con Kivy · ☕ APK Java Android · 🪟 EXE per Windows |
-| 🌐 | **Sito e PWA** | Apri il sito · Rendi il sito installabile · 🩺 Controlla e ripara · Collegamenti |
+| 🌐 | **Sito e PWA** | Apri il sito · Rendi il sito installabile · Installa PWA del progetto attivo · 🩺 Controlla e ripara · Collegamenti |
 | 🗂️ | **Repository** | Apri su GitHub · Crea · Svuota · 💻 Installa in Termux · Elimina |
 | ⚙ | **Impostazioni** | L'icona in alto a sinistra: token, repository, preferenze |
 
@@ -149,6 +149,10 @@ Le richieste a GitHub non passano mai dalla cache: Pubblica vede sempre lo stato
 - Le regole di sicurezza della pagina (Content-Security-Policy) permettono connessioni solo verso GitHub, i suoi server di file e PyPI.
 
 ## Novità
+
+### 3.19.3
+
+- In «Sito e PWA» trovi «Installa PWA del progetto»: usa il repository attivo, chiede l'installazione diretta dove il browser supporta la Web Install API e altrimenti apre il suo sito HTTPS con istruzioni per la conferma in Android, Windows o iOS. Non installa altri siti senza conferma e non crea in modo forzato un collegamento desktop Windows.
 
 ### 3.19.2
 

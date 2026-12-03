@@ -321,9 +321,12 @@ footer::before{content:"";display:block;height:1px;max-width:860px;margin:0 auto
     <div class="menu">
       <a id="voce-sito" class="btn voce" target="_blank" rel="noopener" data-testo="Apri il sito (HTML)"><span class="ico">🗺️</span><span><b class="etichetta">Apri il sito (HTML)</b><small id="voce-sito-nota">La pagina online del progetto: da lì «Installa app»</small></span></a>
       <button type="button" class="voce" id="voce-pwa"><span class="ico">📲</span><span><b>Rendi il sito installabile</b><small id="voce-pwa-nota">Controlla e aggiunge ciò che serve a Chrome per «Installa app»</small></span></button>
+      <button type="button" class="voce" id="voce-installa-repo"><span class="ico">📥</span><span><b>Installa PWA del progetto</b><small>Progetto attivo: chiede conferma per installare su Android o Windows</small></span></button>
       <button type="button" class="voce" data-vai="diagnosi"><span class="ico">🩺</span><span><b>Controlla e ripara</b><small>Analizza pubblicazione, avvio, PWA e file mancanti</small></span></button>
       <button type="button" class="voce" data-vai="link"><span class="ico">🔗</span><span><b>Collegamenti</b><small>Apri il sito e scarica lo ZIP</small></span></button>
     </div>
+    <p id="installa-repo-stato" class="nota" role="status" aria-live="polite"></p>
+    <a id="installa-repo-link" class="btn" target="_blank" rel="noopener" hidden>Apri il sito del progetto per installarlo</a>
   </div>
 </section>
 <!-- ===================== SOTTOMENU: 🗂️ REPOSITORY ===================== -->
@@ -2061,7 +2064,19 @@ async function infoSito(repo, forza) {
     try {   // la pagina del repository dichiara un manifest? (lo leggo da GitHub, non dal sito: vale anche con dominio proprio)
       const ramo = (pg.source && pg.source.branch) || '', cart = cartellaPages(pg) ? cartellaPages(pg) + '/' : '';
       const pag = ramo && !info.workflow ? await leggiFileRepo(repo, cart + (file || 'index.html'), ramo) : null;
-      if (pag) info.pwa = /<link[^>]+rel=["']?manifest/i.test(pag.testo);
+      if (pag) {
+        const doc = new DOMParser().parseFromString(pag.testo, 'text/html');
+        const link = [...doc.querySelectorAll('link[rel]')].find((l) => l.relList.contains('manifest'));
+        info.pwa = !!link;
+        if (link && link.getAttribute('href')) {
+          const site = new URL(info.url);
+          const base = doc.querySelector('base[href]');
+          const paginaBase = base ? new URL(base.getAttribute('href'), site) : site;
+          const manifest = new URL(link.getAttribute('href'), paginaBase);
+          if (manifest.protocol === 'https:' && manifest.origin === site.origin && !manifest.username && !manifest.password)
+            info.manifest = manifest.href;
+        }
+      }
     } catch { /* non verificabile: nessun suggerimento */ }
   } catch (e) {
     const [prop, nome] = repo.split('/');
@@ -2073,6 +2088,12 @@ async function infoSito(repo, forza) {
 }
 function applicaSito(info) {
   const a = $('#voce-sito'), nota = $('#voce-sito-nota'), notaPwa = $('#voce-pwa-nota'), et = a.querySelector('.etichetta');
+  const linkInstallazione = $('#installa-repo-link');
+  if (info && info.stato === 'attivo' && sitoHttps(info.url)) {
+    linkInstallazione.href = info.url; linkInstallazione.hidden = false;
+  } else {
+    linkInstallazione.removeAttribute('href'); linkInstallazione.hidden = true;
+  }
   if (info && info.url && info.stato !== 'assente') {
     // dopo una pubblicazione aggiungo ?agg=… così il browser non mostra la copia vecchia (GitHub la tiene 10 minuti)
     a.dataset.url = info.url + (prontoAlle ? `?agg=${prontoAlle}` : '');
@@ -2092,8 +2113,16 @@ function applicaSito(info) {
     nota.textContent = info ? 'Sito non attivo: tocca per attivarlo (GitHub Pages, gratis)' : '';
   }
 }
+function sitoHttps(url) {
+  try { const u = new URL(url); return u.protocol === 'https:' && !u.username && !u.password; }
+  catch { return false; }
+}
 async function aggiornaSito(forza) {
   const repo = CFG.attivo;
+  if ($('#installa-repo-stato').dataset.repo !== repo) {
+    $('#installa-repo-stato').dataset.repo = repo || '';
+    $('#installa-repo-stato').textContent = '';
+  }
   sitoRichiesto = repo;
   if (!repo || !TOKEN) { applicaSito(null); $('#voce-sito-nota').textContent = 'Serve un progetto attivo e il token'; return; }
   if (!forza && SITI.has(repo)) { applicaSito(SITI.get(repo)); return; }
@@ -2101,6 +2130,42 @@ async function aggiornaSito(forza) {
   const info = await infoSito(repo, forza);
   if (sitoRichiesto === repo) applicaSito(info);
 }
+/* La richiesta diretta per un'altra PWA è disponibile solo nei browser con Web Install API.
+   Negli altri il gesto dell'utente apre il sito del progetto: il browser deve mostrare la propria conferma. */
+$('#voce-installa-repo').addEventListener('click', async () => {
+  const stato = $('#installa-repo-stato');
+  const repo = normRepo(CFG.attivo);
+  if (!repo) { stato.textContent = 'Scegli prima un progetto attivo nel menu principale.'; return; }
+  if (!TOKEN) { stato.textContent = 'Inserisci prima il token in Impostazioni → Accesso per verificare GitHub Pages.'; return; }
+  const info = SITI.get(repo);
+  if (!info) { stato.textContent = 'Sto controllando il sito: attendi un istante e ripremi Installa.'; aggiornaSito(true); return; }
+  if (info.stato !== 'attivo' || !sitoHttps(info.url)) {
+    stato.textContent = info.stato === 'assente' ? 'Il sito non è attivo: usa «Apri il sito» per attivare GitHub Pages.' : 'Non riesco a verificare il sito: controlla la connessione e riprova.';
+    return;
+  }
+  if (info.pwa === false) { stato.textContent = 'Il sito non dichiara una PWA: usa prima «Rendi il sito installabile».'; return; }
+  if (typeof navigator.install === 'function' && info.manifest) {
+    // Chiamata immediata nel click: l'API richiede l'attivazione esplicita dell'utente.
+    try {
+      stato.textContent = 'Conferma l’installazione nella finestra del browser…';
+      await navigator.install({ manifest: info.manifest });
+      stato.textContent = 'Installazione confermata (oppure app già presente). Trovi l’icona tra le app; su Windows puoi aggiungere il collegamento al desktop dalle opzioni del browser.';
+    } catch (e) {
+      stato.textContent = e.name === 'AbortError'
+        ? 'Installazione annullata. Puoi riprovare o aprire il sito qui sotto.'
+        : 'Il browser non può installare direttamente questa PWA. Apri il sito qui sotto e installala dal suo menu.';
+    }
+    return;
+  }
+  // Aprire la scheda prima di ogni await evita il blocco dei popup nei browser mobili.
+  window.open(info.url, '_blank', 'noopener');
+  stato.textContent = /Android/i.test(navigator.userAgent)
+    ? 'Nel sito appena aperto in Chrome: ⋮ → Aggiungi a schermata Home → Installa. Se si apre nel browser interno di ChatGPT, scegli «Apri in Chrome». Conferma la richiesta.'
+    : /iPad|iPhone|iPod/i.test(navigator.userAgent)
+      ? 'Nel sito appena aperto: Safari → Condividi → Aggiungi alla schermata Home.'
+      : 'Nel sito appena aperto: Edge → ⋯ → App → Installa questo sito come app; poi scegli Crea collegamento sul desktop. Conferma nel browser.';
+  if (info.pwa === null) stato.textContent += ' Se non compare Installa, usa «Rendi il sito installabile» per controllare i file PWA.';
+});
 $('#voce-sito').addEventListener('click', async (e) => {
   const a = e.currentTarget;
   if (a.getAttribute('href')) return;                    // link pronto: lo apre il browser
@@ -2809,7 +2874,7 @@ $('#btn-reset').addEventListener('click', () => {
 /* ---------- app installabile (PWA): installa, aggiorna, numero di versione ----------
    Funziona solo se la pagina è aperta da https:// (es. GitHub Pages) con sw.js e
    manifest.webmanifest accanto. Aperta come file resta una pagina normale. */
-const VERSIONE = self.VERSIONE || '3.19.2'; // fallback anche senza versione.js nell'EXE
+const VERSIONE = self.VERSIONE || '3.19.3'; // fallback anche senza versione.js nell'EXE
 document.querySelectorAll('.num-versione').forEach((e) => { e.textContent = VERSIONE; });
 // reg = registrazione del service worker, nuovo = versione scaricata in attesa, richiesta = invito a installare
 const PWA = { reg: null, nuovo: null, richiesta: null, aggiornando: false };
