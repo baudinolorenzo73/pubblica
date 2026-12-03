@@ -10,6 +10,7 @@
 <link rel="icon" type="image/png" href="icone/icona-192.png">
 <link rel="apple-touch-icon" href="icone/icona-192.png">
 <script src="versione.js"></script>
+<script src="i18n.js" defer></script>
 <style>
 :root{
   --carta:#07070f;--foglio:#0e0e1c;--inchiostro:#e6f6ff;--tenue:#8d9cc0;--linea:#2a2a4a;
@@ -192,6 +193,9 @@ header::after{content:"";position:absolute;inset:0;pointer-events:none;backgroun
 header>*{position:relative;z-index:1}
 header h1{font:800 25px var(--mono);text-transform:uppercase;letter-spacing:.14em;color:var(--neon);text-shadow:0 0 6px rgba(0,240,255,.8),0 0 18px rgba(0,240,255,.35),2px 0 0 rgba(255,43,214,.75)}
 header p{color:#c9b8ff;opacity:.95;font:12px/1.4 var(--mono);letter-spacing:.02em}
+#lingua-ui{width:72px;min-width:72px;min-height:42px;padding:5px;color:var(--neon);border:1.5px solid var(--neon);background:#101026;font:700 14px var(--mono);position:relative;z-index:2}
+#lingua-nota{flex-basis:100%;margin:0;color:var(--ambra)}
+@media(max-width:520px){header{gap:7px;padding:10px}header h1{font-size:19px}header p{font-size:10px}.logo-lollo{width:38px;height:38px}#btn-menu{padding:5px 8px}}
 .logo-lollo{width:48px;height:48px;object-fit:contain;flex:none;border-radius:50%;background:#fff;box-shadow:0 0 12px rgba(255,43,214,.35)}
 #btn-menu{background:rgba(0,240,255,.06);border:1.5px solid var(--neon);color:var(--neon);font-family:var(--mono);box-shadow:0 0 10px rgba(0,240,255,.35);border-radius:6px}
 .ico-testa{width:46px;min-width:46px;height:46px;min-height:46px;padding:0;font-size:23px;line-height:1;background:rgba(255,43,214,.06);border:1.5px solid var(--neon2);color:var(--neon2);box-shadow:0 0 10px rgba(255,43,214,.45);border-radius:8px;flex:none}
@@ -271,6 +275,7 @@ footer::before{content:"";display:block;height:1px;max-width:860px;margin:0 auto
   <button id="btn-config" type="button" class="ico-testa" aria-label="Impostazioni" title="Impostazioni">⚙</button>
   <img class="logo-lollo" src="icone/logo-lollo.png" alt="Logo Oltre il Sentiero — con Lollo" width="48" height="48">
   <div class="tit"><h1>Pubblica</h1><p>GitHub · APK · by Lollo ®2026</p></div>
+  <select id="lingua-ui" aria-label="Lingua dell'interfaccia" title="Lingua dell'interfaccia"><option value="it">IT</option><option value="en">EN</option></select>
   <button id="btn-menu" type="button" hidden>← Menu</button>
 </header>
 <div class="barra-app" role="region" aria-label="Versione e aggiornamenti dell'app">
@@ -279,6 +284,7 @@ footer::before{content:"";display:block;height:1px;max-width:860px;margin:0 auto
   <button id="btn-aggiorna" type="button" class="primario" hidden>⬆ Aggiorna</button>
   <button id="btn-controlla" type="button" hidden>↻ Controlla aggiornamenti</button>
   <p id="stato-app" class="nota" aria-live="polite"></p>
+  <p id="lingua-nota" class="nota" hidden>English preview: main navigation and common actions are translated. Some advanced dialogs and technical messages remain in Italian; confirmation words such as CREA, SVUOTA and ELIMINA must be entered as shown.</p>
 </div>
 <main>
 
@@ -310,6 +316,7 @@ footer::before{content:"";display:block;height:1px;max-width:860px;margin:0 auto
       <button type="button" class="voce princ" id="voce-exe" data-vai="exe"><span class="ico">🪟</span><span><b>EXE per Windows</b><small>Script .py, app HTML o progetto ZIP → programma .exe, compilato su GitHub</small></span></button>
       <button type="button" class="voce" id="voce-riconosci"><span class="ico">🔎</span><span><b>Quale scegliere?</b><small>Scegli il file del progetto: ti dico quale pulsante usare</small></span></button>
       <input type="file" id="file-riconosci" accept=".zip,.py,.pyw,.html,.htm,application/zip" hidden>
+      <button type="button" class="voce" data-vai="log"><span class="ico">🩺</span><span><b>Analizza log di compilazione</b><small>Incolla il log APK/EXE: cause probabili e passi da verificare, senza inviarlo online</small></span></button>
     </div>
   </div>
 </section>
@@ -321,12 +328,12 @@ footer::before{content:"";display:block;height:1px;max-width:860px;margin:0 auto
     <div class="menu">
       <a id="voce-sito" class="btn voce" target="_blank" rel="noopener" data-testo="Apri il sito (HTML)"><span class="ico">🗺️</span><span><b class="etichetta">Apri il sito (HTML)</b><small id="voce-sito-nota">La pagina online del progetto: da lì «Installa app»</small></span></a>
       <button type="button" class="voce" id="voce-pwa"><span class="ico">📲</span><span><b>Rendi il sito installabile</b><small id="voce-pwa-nota">Controlla e aggiunge ciò che serve a Chrome per «Installa app»</small></span></button>
-      <button type="button" class="voce" id="voce-installa-repo"><span class="ico">📥</span><span><b>Installa PWA del progetto</b><small>Progetto attivo: chiede conferma per installare su Android o Windows</small></span></button>
+      <button type="button" class="voce" id="voce-installa-repo"><span class="ico">📥</span><span><b>Installa PWA del progetto</b><small>Chiede conferma nei browser compatibili; negli altri apre il sito per installarlo</small></span></button>
       <button type="button" class="voce" data-vai="diagnosi"><span class="ico">🩺</span><span><b>Controlla e ripara</b><small>Analizza pubblicazione, avvio, PWA e file mancanti</small></span></button>
       <button type="button" class="voce" data-vai="link"><span class="ico">🔗</span><span><b>Collegamenti</b><small>Apri il sito e scarica lo ZIP</small></span></button>
+      <a id="installa-repo-link" class="btn voce" target="_blank" rel="noopener" hidden><span class="ico">🌐</span><span><b>Apri il sito per installarlo</b><small>Installa dal menu di Chrome o Edge, con conferma</small></span></a>
     </div>
     <p id="installa-repo-stato" class="nota" role="status" aria-live="polite"></p>
-    <a id="installa-repo-link" class="btn" target="_blank" rel="noopener" hidden>Apri il sito del progetto per installarlo</a>
   </div>
 </section>
 <!-- ===================== SOTTOMENU: 🗂️ REPOSITORY ===================== -->
@@ -482,6 +489,17 @@ footer::before{content:"";display:block;height:1px;max-width:860px;margin:0 auto
   </div>
 </section>
 
+<section id="v-log" class="vista" hidden>
+  <div class="card">
+    <h2>Analizza log APK / EXE</h2>
+    <p class="nota">Analisi locale indicativa, non una riparazione automatica. Incolla anche i log di Java Android da GitHub Actions. Non inserire credenziali.</p>
+    <label for="log-testo">Log di compilazione (massimo 2 milioni di caratteri)</label>
+    <textarea id="log-testo" rows="10" maxlength="2000000" spellcheck="false"></textarea>
+    <button id="log-analizza" type="button">Analizza il log</button>
+    <button id="log-svuota" type="button">Svuota</button>
+    <div id="log-risultato" role="status" aria-live="polite"></div>
+  </div>
+</section>
 <!-- ===================== CONTROLLO REPOSITORY ===================== -->
 <section id="v-diagnosi" class="vista" hidden>
   <div class="card">
@@ -2075,6 +2093,14 @@ async function infoSito(repo, forza) {
           const manifest = new URL(link.getAttribute('href'), paginaBase);
           if (manifest.protocol === 'https:' && manifest.origin === site.origin && !manifest.username && !manifest.password)
             info.manifest = manifest.href;
+          if (info.manifest && manifest.pathname.startsWith(new URL('./', site).pathname)) {
+            const root = new URL('./', site);
+            const relativo = decodeURIComponent(manifest.pathname.slice(root.pathname.length));
+            if (relativo && !relativo.split('/').includes('..')) {
+              const contenuto = await leggiFileRepo(repo, cart + relativo, ramo);
+              if (contenuto) info.manifestId = identitaPwa(contenuto.testo, manifest.href);
+            }
+          }
         }
       }
     } catch { /* non verificabile: nessun suggerimento */ }
@@ -2117,6 +2143,17 @@ function sitoHttps(url) {
   try { const u = new URL(url); return u.protocol === 'https:' && !u.username && !u.password; }
   catch { return false; }
 }
+// ID del manifest: conserva query, elimina frammento, rifiuta avvii di altre origini.
+function identitaPwa(testo, manifestUrl) {
+  try {
+    const m = JSON.parse(testo), base = new URL(manifestUrl);
+    const start = new URL(m.start_url || './', base);
+    const id = m.id ? new URL(m.id, start) : start;
+    if (start.origin !== base.origin || id.origin !== start.origin || !sitoHttps(id.href)) return '';
+    id.hash = ''; return id.href;
+  } catch { return ''; }
+}
+const INSTALLA_REPO = { occupato: false };
 async function aggiornaSito(forza) {
   const repo = CFG.attivo;
   if ($('#installa-repo-stato').dataset.repo !== repo) {
@@ -2133,6 +2170,7 @@ async function aggiornaSito(forza) {
 /* La richiesta diretta per un'altra PWA è disponibile solo nei browser con Web Install API.
    Negli altri il gesto dell'utente apre il sito del progetto: il browser deve mostrare la propria conferma. */
 $('#voce-installa-repo').addEventListener('click', async () => {
+  if (INSTALLA_REPO.occupato || S.occupato) return;
   const stato = $('#installa-repo-stato');
   const repo = normRepo(CFG.attivo);
   if (!repo) { stato.textContent = 'Scegli prima un progetto attivo nel menu principale.'; return; }
@@ -2148,12 +2186,22 @@ $('#voce-installa-repo').addEventListener('click', async () => {
     // Chiamata immediata nel click: l'API richiede l'attivazione esplicita dell'utente.
     try {
       stato.textContent = 'Conferma l’installazione nella finestra del browser…';
-      await navigator.install({ manifest: info.manifest });
+      INSTALLA_REPO.occupato = true;
+      $('#voce-installa-repo').setAttribute('aria-disabled', 'true');
+      // Adattato da MicrosoftEdge/Demos (MIT), attribuzione in docs/THIRD_PARTY_NOTICES.md.
+      const opzioni = { manifest: info.manifest };
+      if (info.manifestId) opzioni.manifestId = info.manifestId;
+      await navigator.install(opzioni);
       stato.textContent = 'Installazione confermata (oppure app già presente). Trovi l’icona tra le app; su Windows puoi aggiungere il collegamento al desktop dalle opzioni del browser.';
     } catch (e) {
       stato.textContent = e.name === 'AbortError'
         ? 'Installazione annullata. Puoi riprovare o aprire il sito qui sotto.'
-        : 'Il browser non può installare direttamente questa PWA. Apri il sito qui sotto e installala dal suo menu.';
+        : e.name === 'DataError' ? 'Manifest o identità PWA non validi: usa «Rendi il sito installabile» o apri il sito qui sotto.'
+          : e.name === 'NotAllowedError' || e.name === 'SecurityError' ? 'Il browser non consente questa richiesta: apri il sito qui sotto e installalo dal suo menu.'
+            : 'Il browser non può installare direttamente questa PWA. Apri il sito qui sotto e installala dal suo menu.';
+    } finally {
+      INSTALLA_REPO.occupato = false;
+      $('#voce-installa-repo').removeAttribute('aria-disabled');
     }
     return;
   }
@@ -2661,7 +2709,7 @@ $('#tk-controlla').addEventListener('click', async () => {
 /* ---------- viste e menu ---------- */
 const VISTE = ['menu', 'g-compila', 'g-sito', 'g-repo', 'pubblica', 'link', 'diagnosi', 'installa', 'crea', 'svuota', 'elimina', 'config', 'apk', 'exe', 'java'];
 // Da quale sottomenu si arriva a ogni schermata: il pulsante in alto riporta lì.
-const PADRE = { apk: 'g-compila', exe: 'g-compila', java: 'g-compila', diagnosi: 'g-sito', link: 'g-sito', crea: 'g-repo', svuota: 'g-repo', elimina: 'g-repo', installa: 'g-repo' };
+const PADRE = { apk: 'g-compila', exe: 'g-compila', java: 'g-compila', log: 'g-compila', diagnosi: 'g-sito', link: 'g-sito', crea: 'g-repo', svuota: 'g-repo', elimina: 'g-repo', installa: 'g-repo' };
 const NOME_VISTA = { menu: 'Menu', 'g-compila': 'Compila', 'g-sito': 'Sito', 'g-repo': 'Repository' };
 let VISTA_ORA = 'menu';
 function vai(nome) {
@@ -2874,7 +2922,7 @@ $('#btn-reset').addEventListener('click', () => {
 /* ---------- app installabile (PWA): installa, aggiorna, numero di versione ----------
    Funziona solo se la pagina è aperta da https:// (es. GitHub Pages) con sw.js e
    manifest.webmanifest accanto. Aperta come file resta una pagina normale. */
-const VERSIONE = self.VERSIONE || '3.19.3'; // fallback anche senza versione.js nell'EXE
+const VERSIONE = self.VERSIONE || '3.21.0'; // fallback anche senza versione.js nell'EXE
 document.querySelectorAll('.num-versione').forEach((e) => { e.textContent = VERSIONE; });
 // reg = registrazione del service worker, nuovo = versione scaricata in attesa, richiesta = invito a installare
 const PWA = { reg: null, nuovo: null, richiesta: null, aggiornando: false };
@@ -2978,6 +3026,41 @@ async function avviaPWA() {
   setInterval(() => controllaAggiornamenti(false), 60 * 60 * 1000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') controllaAggiornamenti(false); });
 }
+
+/* Firme adattate da AndroidForge/scripts/diagnose_failure.py (MIT, Copyright 2026 AndroidForge).
+   Classificazione locale conservativa: più cause possono coesistere. Vedi docs/THIRD_PARTY_NOTICES.md. */
+const REGOLE_LOG = [
+  [/unsupported class file major version|java\.lang\.UnsupportedClassVersionError|has been compiled by a more recent version/i, 'Java incompatibile', 'Confronta il JDK richiesto dal progetto con quello del workflow. Non aggiornare Gradle e AGP alla cieca.'],
+  [/Minimum supported Gradle version|Gradle version [\d.]+ requires Java|Android Gradle Plugin .* requires Gradle/i, 'Gradle / plugin Android incompatibili', 'Usa il wrapper completo del progetto e verifica la compatibilità tra Gradle, AGP e JDK.'],
+  [/gradle-wrapper\.jar.*not found|org\.gradle\.wrapper\.GradleWrapperMain/i, 'Wrapper Gradle mancante', 'Includi gradlew, gradle/wrapper/gradle-wrapper.jar e gradle-wrapper.properties nello ZIP.'],
+  [/failed to find target with hash string|Please install the Android SDK|Android SDK not found|Failed to find Build Tools/i, 'SDK Android mancante', 'Installa nel workflow la piattaforma compileSdk e i Build Tools richiesti dal progetto.'],
+  [/NDK not configured|Could not find NDK|Failed to find CMake|No version of NDK matched/i, 'NDK / CMake mancante', 'Il progetto contiene codice nativo: serve la versione NDK/CMake dichiarata nei file Gradle.'],
+  [/Could not resolve dependencies|Could not resolve all|unresolved dependency|Could not find com\.android\.tools\.build:gradle:/i, 'Dipendenza non risolta', 'Verifica rete, versione della dipendenza e repository google()/mavenCentral().'],
+  [/Read timed out|Connection timed out|Connection refused|Network is unreachable|Could not GET 'https?:/i, 'Download o rete', 'Potrebbe essere temporaneo. Controlla il servizio remoto prima di ripetere la compilazione.'],
+  [/Manifest merger failed|AAPT:? error|resource .* not found|AndroidManifest\.xml.*error/i, 'Manifest o risorse Android', 'Leggi la prima risorsa o riga XML indicata nel log; non eliminare risorse per tentativi.'],
+  [/e: file:\/\/[^\n]*\.kt:\d+|error:.*cannot find symbol|\.java:\d+: error:|Duplicate class/i, 'Errore nel codice o classi duplicate', 'Controlla il file e la riga indicati nel log completo: cambiare il compilatore potrebbe non risolvere.'],
+  [/java\.lang\.OutOfMemoryError|GC overhead limit exceeded|Could not allocate.*Metaspace/i, 'Memoria insufficiente', 'Controlla org.gradle.jvmargs e la RAM del runner; valuta meno processi paralleli.'],
+  [/No space left on device|not enough space on the disk/i, 'Spazio esaurito', 'Controlla lo spazio del runner e le cache della compilazione.'],
+  [/Permission denied|Could not lock|Lock timeout/i, 'Permessi o file bloccato', 'Controlla percorso, permessi e processi concorrenti; non eseguire come amministratore senza motivo.'],
+  [/ModuleNotFoundError: No module named|No matching distribution found for|Could not find a version that satisfies/i, 'Libreria Python mancante o incompatibile', 'Verifica requirements.txt, nome PyPI e supporto della libreria per Python e sistema scelti.'],
+  [/Project with path ':[^']+' could not be found|Task .* not found in/i, 'Modulo o task Gradle errato', 'Confronta il modulo scelto con settings.gradle e verifica che sia un modulo applicazione Android.']
+];
+function diagnosiLog(testo) {
+  const t = String(testo || '').slice(0, 2000000).replace(/\x1b\[[0-9;]*m/g, '');
+  return REGOLE_LOG.filter(([re]) => re.test(t)).map(([, titolo, consiglio]) => ({ titolo, consiglio }));
+}
+function mostraDiagnosiLog(box, testo) {
+  const cause = diagnosiLog(testo);
+  for (const c of cause.slice(0, 5)) box.append(Object.assign(document.createElement('p'), {
+    className: 'nota', textContent: 'Possibile causa: ' + c.titolo + '. ' + c.consiglio
+  }));
+  return cause.length;
+}
+$('#log-analizza').addEventListener('click', () => {
+  const box = $('#log-risultato'); box.replaceChildren();
+  if (!mostraDiagnosiLog(box, $('#log-testo').value)) box.textContent = 'Nessuna firma nota trovata: non significa che la compilazione sia corretta. Leggi il primo errore nel log completo.';
+});
+$('#log-svuota').addEventListener('click', () => { $('#log-testo').value = ''; $('#log-risultato').replaceChildren(); });
 
 /* ---------- notifiche a fine compilazione (APK ed EXE) ----------
    Il permesso si chiede una volta sola, al tocco di «Compila»; la notifica arriva solo se l'app non è in primo piano. */
@@ -3294,6 +3377,7 @@ function creaCompilazione(o) {
       } catch { /* resta il link */ }
     }
     if (log) {
+      mostraDiagnosiLog(box, log);
       const righe = log.split(/\r?\n/).map((x) => x.replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z ?/, '')).filter((x) => x.trim());
       const indizi = /(?:error:|fatal:|failed|exception|traceback|not found|no space left|permission denied|exit code)/i;
       const punto = righe.findLastIndex((x) => indizi.test(x));
@@ -3464,7 +3548,7 @@ if (!TOKEN) msg('#esito-token', 'inf', 'Per iniziare incolla il tuo token GitHub
 'use strict';
 const g = (id) => document.getElementById(id);
 const WF = '.github/workflows/build-exe.yml';
-const SCRIPT = "\"\"\"Compila il programma Python in EXE con PyInstaller. Lo usa il workflow «Build EXE».\nLe scelte (nome, versione, file di avvio, console…) stanno in exe.json. Generato da Pubblica · by Lollo ®2026\"\"\"\nimport hashlib, json, os, re, shutil, sys\nimport PyInstaller.__main__\n\nos.chdir(os.path.dirname(os.path.abspath(__file__)))\nc = json.load(open(\"exe.json\", encoding=\"utf-8\"))\nnome = c[\"nome\"]\nversione = str(c.get(\"versione\", \"1.0\"))\ncartella = os.path.abspath(\"progetto\")\navvio = os.path.abspath(c[\"avvio\"])\nif not os.path.isfile(avvio):\n    sys.exit(\"File di avvio non trovato: \" + c[\"avvio\"])\n\n\ndef file_versione(percorso):\n    \"\"\"Proprietà del file in Windows (tasto destro → Proprietà → Dettagli): nome, versione, autore.\"\"\"\n    n = [int(x) for x in re.findall(r\"\\d+\", versione)][:4]\n    n += [0] * (4 - len(n))\n    t = tuple(n)\n    testo = f\"\"\"VSVersionInfo(\n  ffi=FixedFileInfo(filevers={t}, prodvers={t}, mask=0x3f, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)),\n  kids=[\n    StringFileInfo([StringTable('041004B0', [\n      StringStruct('CompanyName', 'by Lollo'),\n      StringStruct('FileDescription', {nome!r}),\n      StringStruct('FileVersion', {versione!r}),\n      StringStruct('InternalName', {nome!r}),\n      StringStruct('LegalCopyright', 'by Lollo ®2026'),\n      StringStruct('OriginalFilename', {nome + '.exe'!r}),\n      StringStruct('ProductName', {nome!r}),\n      StringStruct('ProductVersion', {versione!r})])]),\n    VarFileInfo([VarStruct('Translation', [0x0410, 1200])])\n  ]\n)\n\"\"\"\n    os.makedirs(os.path.dirname(percorso), exist_ok=True)\n    with open(percorso, \"w\", encoding=\"utf-8\") as f:\n        f.write(testo)\n    return percorso\n\n\narg = [avvio, \"--name\", nome, \"--noconfirm\", \"--clean\",\n       \"--distpath\", \"dist\", \"--workpath\", \"build\", \"--specpath\", \"build\",\n       \"--paths\", os.path.dirname(avvio), \"--paths\", cartella]\narg.append(\"--onefile\" if c.get(\"unFile\", True) else \"--onedir\")\narg.append(\"--console\" if c.get(\"console\", True) else \"--windowed\")\nicona = c.get(\"icona\")\nif icona and os.path.isfile(icona):\n    arg += [\"--icon\", os.path.abspath(icona)]   # PNG: PyInstaller lo converte in .ico grazie a Pillow\nif os.name == \"nt\":                              # le proprietà del file esistono solo su Windows\n    arg += [\"--version-file\", os.path.abspath(file_versione(os.path.join(\"build\", \"versione.txt\")))]\nprefisso = c.get(\"cartellaDati\", \"\")            # app HTML: i file vanno nella cartella «app» dentro l'EXE\nfor f in c.get(\"dati\", []):                     # immagini, json, testi del progetto: dentro l'EXE, stesse cartelle\n    if os.path.isfile(f):\n        dest = os.path.normpath(os.path.join(prefisso, os.path.relpath(os.path.dirname(os.path.abspath(f)), cartella)))\n        arg += [\"--add-data\", os.path.abspath(f) + os.pathsep + dest]\nfor m in c.get(\"nascosti\", []):\n    arg += [\"--hidden-import\", m]\nprint(\"PyInstaller \" + \" \".join(arg), flush=True)\nPyInstaller.__main__.run(arg)\n\nos.makedirs(\"uscita\", exist_ok=True)\nest = \".exe\" if os.name == \"nt\" else \"\"\nif c.get(\"unFile\", True):\n    finale = os.path.join(\"uscita\", nome + \"-\" + versione + est)\n    shutil.copy2(os.path.join(\"dist\", nome + est), finale)\nelse:\n    finale = shutil.make_archive(os.path.join(\"uscita\", nome + \"-\" + versione + \"-windows\"), \"zip\", os.path.join(\"dist\", nome))\n\n# impronta SHA-256: chi scarica può controllare che il file sia proprio questo\nh = hashlib.sha256()\nwith open(finale, \"rb\") as f:\n    for blocco in iter(lambda: f.read(1 << 20), b\"\"):\n        h.update(blocco)\nwith open(finale + \".sha256\", \"w\", encoding=\"utf-8\") as f:\n    f.write(h.hexdigest() + \"  \" + os.path.basename(finale) + \"\\n\")\nprint(\"Pronto: \" + finale + \" (\" + str(os.path.getsize(finale)) + \" byte)\")\nprint(\"SHA-256: \" + h.hexdigest())\n";
+const SCRIPT = "\"\"\"Compila il programma Python in EXE con PyInstaller. Lo usa il workflow «Build EXE».\nLe scelte (nome, versione, file di avvio, console…) stanno in exe.json. Generato da Pubblica · by Lollo ®2026\"\"\"\nimport hashlib, json, os, re, shutil, sys\nimport PyInstaller.__main__\n\nos.chdir(os.path.dirname(os.path.abspath(__file__)))\nc = json.load(open(\"exe.json\", encoding=\"utf-8\"))\nnome = c[\"nome\"]\nversione = str(c.get(\"versione\", \"1.0\"))\ncartella = os.path.abspath(\"progetto\")\navvio = os.path.abspath(c[\"avvio\"])\nif not os.path.isfile(avvio):\n    sys.exit(\"File di avvio non trovato: \" + c[\"avvio\"])\n\n\ndef file_versione(percorso):\n    \"\"\"Proprietà del file in Windows (tasto destro → Proprietà → Dettagli): nome, versione, autore.\"\"\"\n    n = [int(x) for x in re.findall(r\"\\d+\", versione)][:4]\n    n += [0] * (4 - len(n))\n    t = tuple(n)\n    testo = f\"\"\"VSVersionInfo(\n  ffi=FixedFileInfo(filevers={t}, prodvers={t}, mask=0x3f, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)),\n  kids=[\n    StringFileInfo([StringTable('041004B0', [\n      StringStruct('CompanyName', 'by Lollo'),\n      StringStruct('FileDescription', {nome!r}),\n      StringStruct('FileVersion', {versione!r}),\n      StringStruct('InternalName', {nome!r}),\n      StringStruct('LegalCopyright', 'by Lollo ®2026'),\n      StringStruct('OriginalFilename', {nome + '.exe'!r}),\n      StringStruct('ProductName', {nome!r}),\n      StringStruct('ProductVersion', {versione!r})])]),\n    VarFileInfo([VarStruct('Translation', [0x0410, 1200])])\n  ]\n)\n\"\"\"\n    os.makedirs(os.path.dirname(percorso), exist_ok=True)\n    with open(percorso, \"w\", encoding=\"utf-8\") as f:\n        f.write(testo)\n    return percorso\n\n\narg = [avvio, \"--name\", nome, \"--noconfirm\", \"--clean\",\n       \"--distpath\", \"dist\", \"--workpath\", \"build\", \"--specpath\", \"build\",\n       \"--paths\", os.path.dirname(avvio), \"--paths\", cartella]\narg.append(\"--onefile\" if c.get(\"unFile\", True) else \"--onedir\")\narg.append(\"--console\" if c.get(\"console\", True) else \"--windowed\")\nicona = c.get(\"icona\")\nif icona and os.path.isfile(icona):\n    arg += [\"--icon\", os.path.abspath(icona)]   # PNG: PyInstaller lo converte in .ico grazie a Pillow\nif os.name == \"nt\":                              # le proprietà del file esistono solo su Windows\n    arg += [\"--version-file\", os.path.abspath(file_versione(os.path.join(\"build\", \"versione.txt\")))]\nprefisso = c.get(\"cartellaDati\", \"\")            # app HTML: i file vanno nella cartella «app» dentro l'EXE\nfor f in c.get(\"dati\", []):                     # immagini, json, testi del progetto: dentro l'EXE, stesse cartelle\n    if os.path.isfile(f):\n        dest = os.path.normpath(os.path.join(prefisso, os.path.relpath(os.path.dirname(os.path.abspath(f)), cartella)))\n        arg += [\"--add-data\", os.path.abspath(f) + os.pathsep + dest]\nfor m in c.get(\"nascosti\", []):\n    arg += [\"--hidden-import\", m]\nprint(\"PyInstaller \" + \" \".join(arg), flush=True)\nPyInstaller.__main__.run(arg)\n\n# Controllo strutturale indipendente del PE: non esegue il programma e non certifica la sicurezza.\nif os.name == \"nt\":\n    import struct\n    eseguibile = os.path.join(\"dist\", nome + \".exe\") if c.get(\"unFile\", True) else os.path.join(\"dist\", nome, nome + \".exe\")\n    dimensione = os.path.getsize(eseguibile)\n    with open(eseguibile, \"rb\") as pe:\n        dos = pe.read(64)\n        if len(dos) < 64 or dos[:2] != b\"MZ\":\n            sys.exit(\"EXE non valido: intestazione DOS mancante\")\n        offset = struct.unpack_from(\"<I\", dos, 60)[0]\n        if offset < 64 or offset + 26 > dimensione:\n            sys.exit(\"EXE non valido: offset PE fuori dal file\")\n        pe.seek(offset)\n        intestazione = pe.read(26)\n        if intestazione[:4] != b\"PE\\0\\0\":\n            sys.exit(\"EXE non valido: firma PE mancante\")\n        macchina, sezioni, _, _, _, opz, flag = struct.unpack_from(\"<HHIIIHH\", intestazione, 4)\n        if not (flag & 2) or flag & 0x2000 or not sezioni or opz < 2 or offset + 24 + opz + sezioni * 40 > dimensione:\n            sys.exit(\"EXE non valido: non eseguibile, DLL o intestazioni incomplete\")\n        if struct.unpack_from(\"<H\", intestazione, 24)[0] not in (0x10b, 0x20b):\n            sys.exit(\"EXE non valido: formato opzionale sconosciuto\")\n    print(\"Controllo PE superato: macchina=\" + hex(macchina) + \", byte=\" + str(dimensione))\n\nos.makedirs(\"uscita\", exist_ok=True)\nest = \".exe\" if os.name == \"nt\" else \"\"\nif c.get(\"unFile\", True):\n    finale = os.path.join(\"uscita\", nome + \"-\" + versione + est)\n    shutil.copy2(os.path.join(\"dist\", nome + est), finale)\nelse:\n    finale = shutil.make_archive(os.path.join(\"uscita\", nome + \"-\" + versione + \"-windows\"), \"zip\", os.path.join(\"dist\", nome))\n\n# impronta SHA-256: chi scarica può controllare che il file sia proprio questo\nh = hashlib.sha256()\nwith open(finale, \"rb\") as f:\n    for blocco in iter(lambda: f.read(1 << 20), b\"\"):\n        h.update(blocco)\nwith open(finale + \".sha256\", \"w\", encoding=\"utf-8\") as f:\n    f.write(h.hexdigest() + \"  \" + os.path.basename(finale) + \"\\n\")\nprint(\"Pronto: \" + finale + \" (\" + str(os.path.getsize(finale)) + \" byte)\")\nprint(\"SHA-256: \" + h.hexdigest())\n";
 const WORKFLOW = "# Compila l'EXE per Windows a ogni invio (o a mano: Actions → Build EXE → Run workflow)\n# e lo pubblica nelle Releases del repository. Generato da Pubblica · by Lollo ®2026\nname: Build EXE\n\non:\n  push:\n    paths-ignore:\n      - \"README.md\"\n  workflow_dispatch:\n\npermissions:\n  contents: write\n\n# Un nuovo invio annulla la compilazione precedente ancora in corso\nconcurrency:\n  group: build-exe-${{ github.ref }}\n  cancel-in-progress: true\n\njobs:\n  build:\n    runs-on: windows-latest\n    timeout-minutes: 45\n    steps:\n      - name: Scarica il codice\n        uses: actions/checkout@v4\n\n      - name: Python 3.12\n        uses: actions/setup-python@v5\n        with:\n          python-version: \"3.12\"\n          cache: pip                              # le librerie già scaricate restano: ricompilare è più veloce\n          cache-dependency-path: requirements.txt\n\n      - name: PyInstaller e librerie\n        run: |\n          python -m pip install --upgrade pip\n          pip install \"pyinstaller>=6.10,<7\" pillow\n          pip install -r requirements.txt\n\n      - name: Compila EXE\n        run: python crea_exe.py\n\n      - name: Controllo del risultato\n        run: Get-ChildItem uscita | Format-Table Name, Length\n\n      - name: Salva tra gli artifact\n        uses: actions/upload-artifact@v4\n        with:\n          name: exe\n          path: uscita/*\n          if-no-files-found: error\n\n      - name: Pubblica nelle Releases\n        uses: softprops/action-gh-release@v2\n        with:\n          tag_name: exe-${{ github.run_number }}\n          name: EXE build ${{ github.run_number }}\n          body: |\n            Programma per Windows creato con **Pubblica** · by Lollo ®2026\n\n            **Come si usa:** scarica il file `.exe` qui sotto e fai doppio clic.\n            Se Windows mostra «Windows ha protetto il PC», scegli **Ulteriori informazioni → Esegui comunque**:\n            succede con tutti i programmi non firmati.\n\n            Il file `.sha256` contiene l'impronta per controllare che il download sia integro\n            (PowerShell: `Get-FileHash nomefile.exe`).\n\n            Compilato dal commit ${{ github.sha }}.\n          files: uscita/*\n";
 const AVVIATORE = "\"\"\"Avvia l'app HTML come programma Windows: una finestra con il motore di Edge (WebView2).\nI file dell'app sono dentro l'EXE; un piccolo server locale li serve su http://127.0.0.1,\ncosì fetch, moduli JavaScript e salvataggi (localStorage) funzionano come online.\nGenerato da Pubblica · by Lollo ®2026\"\"\"\nimport functools, http.server, os, socket, socketserver, sys, threading, time, webbrowser, zlib\n\nTITOLO = __TITOLO__\nAPP_ID = __ID__                 # nome fisso dell'app: da qui dipendono porta e cartella dei dati\nPAGINA = __PAGINA__\nLARGHEZZA, ALTEZZA = __LARGHEZZA__, __ALTEZZA__\nSCHERMO_INTERO = __SCHERMO_INTERO__\n\nBASE = os.path.join(getattr(sys, \"_MEIPASS\", os.path.dirname(os.path.abspath(__file__))), \"app\")\n# I dati dell'app (localStorage, IndexedDB) restano qui tra un avvio e l'altro\nDATI = os.path.join(os.environ.get(\"LOCALAPPDATA\") or os.path.expanduser(\"~\"), \"by Lollo\", APP_ID)\n# Porta sempre uguale per questa app: i salvataggi del browser sono legati all'indirizzo\nPORTA = 20000 + zlib.crc32(APP_ID.encode(\"utf-8\")) % 20000\nTIPI = {\".js\": \"text/javascript\", \".mjs\": \"text/javascript\", \".css\": \"text/css\", \".json\": \"application/json\",\n        \".svg\": \"image/svg+xml\", \".wasm\": \"application/wasm\", \".webmanifest\": \"application/manifest+json\",\n        \".html\": \"text/html\", \".htm\": \"text/html\", \".png\": \"image/png\", \".jpg\": \"image/jpeg\", \".ico\": \"image/x-icon\"}\n\n\nclass Gestore(http.server.SimpleHTTPRequestHandler):\n    extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, **TIPI}  # su Windows il registro può sbagliare i tipi\n\n    def log_message(self, *a):            # senza console non c'è dove scrivere\n        pass\n\n    def end_headers(self):\n        self.send_header(\"Cache-Control\", \"no-cache\")\n        super().end_headers()\n\n\nclass Server(socketserver.ThreadingMixIn, http.server.HTTPServer):\n    daemon_threads = True\n    allow_reuse_address = False\n\n\ndef avvia_server():\n    gestore = functools.partial(Gestore, directory=BASE)\n    for porta in [PORTA] + list(range(PORTA + 1, PORTA + 20)):\n        try:\n            srv = Server((\"127.0.0.1\", porta), gestore)\n            threading.Thread(target=srv.serve_forever, daemon=True).start()\n            return srv, f\"http://127.0.0.1:{porta}/{PAGINA}\"\n        except OSError:\n            continue                       # porta occupata: provo la successiva\n    raise SystemExit(\"Nessuna porta libera per avviare l'app.\")\n\n\ndef edge_disponibile():\n    \"\"\"True se c'è WebView2 (Windows 10/11 aggiornati). Senza, pywebview userebbe il vecchio Internet Explorer.\"\"\"\n    try:\n        from webview.platforms import winforms\n        return winforms.renderer == \"edgechromium\"\n    except Exception:\n        return False\n\n\ndef apri_nel_browser(url):\n    \"\"\"Ripiego: l'app si apre nel browser predefinito e questa finestrella la tiene accesa.\"\"\"\n    webbrowser.open(url)\n    try:\n        import tkinter as tk\n        f = tk.Tk()\n        f.title(TITOLO)\n        f.geometry(\"420x150\")\n        tk.Label(f, text=f\"{TITOLO} è aperta nel browser.\\n\\nChiudi questa finestra per spegnerla.\\n\"\n                        \"(Per aprirla in una finestra sua installa «Microsoft Edge WebView2 Runtime».)\",\n                 justify=\"center\", padx=16, pady=16).pack(expand=True)\n        tk.Button(f, text=\"Riapri nel browser\", command=lambda: webbrowser.open(url)).pack(pady=(0, 12))\n        f.mainloop()\n    except Exception:\n        while True:\n            time.sleep(3600)\n\n\ndef main():\n    if not os.path.isfile(os.path.join(BASE, PAGINA)):\n        raise SystemExit(\"Pagina non trovata nell'EXE: \" + PAGINA)\n    srv, url = avvia_server()\n    if os.environ.get(\"PUBBLICA_PROVA\"):   # prova automatica senza finestra\n        print(url, flush=True)\n        time.sleep(float(os.environ[\"PUBBLICA_PROVA\"]))\n        return\n    if sys.platform == \"win32\" and not edge_disponibile():\n        apri_nel_browser(url)\n        return\n    import webview\n    try:\n        webview.settings[\"ALLOW_DOWNLOADS\"] = True              # esporta/scarica file dall'app\n        webview.settings[\"OPEN_EXTERNAL_LINKS_IN_BROWSER\"] = True\n    except Exception:\n        pass\n    os.makedirs(DATI, exist_ok=True)\n    webview.create_window(TITOLO, url, width=LARGHEZZA, height=ALTEZZA, min_size=(360, 480),\n                          fullscreen=SCHERMO_INTERO, text_select=True)\n    try:\n        webview.start(private_mode=False, storage_path=DATI)\n    except Exception:\n        apri_nel_browser(url)\n\n\nif __name__ == \"__main__\":\n    main()\n";
 const E_PY = /\.pyw?$/i, E_HTML = /\.html?$/i;
@@ -5018,7 +5102,8 @@ function analizzaHtml() {
   if (!avvio) { add("errore", "Nei file caricati non c'è nessuna pagina .html."); return {esiti, librerie, permessi, bloccante: true, sorgenti: []}; }
   const testo = file.filter(f => /\.(html?|js|mjs|css)$/i.test(f.percorso)).map(f => DEC.decode(f.dati)).join("\n");
   const htmlTesto = file.filter(f => RE_HTML.test(f.percorso)).map(f => DEC.decode(f.dati)).join("\n");
-  add("ok", `App HTML di ${file.length} file: all'avvio si apre <code>${esc(avvio)}</code>. Tutto finisce dentro l'APK e funziona anche senza rete.`);
+  add("ok", `App HTML di ${file.length} file: all'avvio si apre <code>${esc(avvio)}</code>. I file locali finiscono nell'APK; servizi remoti e backend richiedono comunque internet.`);
+  if (/fetch\s*\(|XMLHttpRequest|WebSocket|https?:\/\//i.test(testo)) add("avviso", "Sono presenti richieste o indirizzi di rete. La compilazione non trasforma API, autenticazione e database cloud in servizi offline.");
 
   const esterni = new Set();
   for (const m of htmlTesto.matchAll(/(?:src|href)\s*=\s*["']https?:\/\/([^\/"']+)/gi)) esterni.add(m[1]);
@@ -6669,20 +6754,29 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Compila APK debug
+        shell: bash
         run: |
-          if [ -f gradlew ]; then
-            test -f gradle/wrapper/gradle-wrapper.jar && test -f gradle/wrapper/gradle-wrapper.properties || { echo "Gradle Wrapper incompleto."; exit 1; }
-            bash ./gradlew :${modulo}:assembleDebug --no-daemon --stacktrace
-          else
-            gradle :${modulo}:assembleDebug --no-daemon --stacktrace
-          fi
+          set -o pipefail
+          {
+            if [ -f gradlew ]; then
+              test -f gradle/wrapper/gradle-wrapper.jar && test -f gradle/wrapper/gradle-wrapper.properties || { echo "Gradle Wrapper incompleto."; exit 1; }
+              bash ./gradlew :${modulo}:assembleDebug --no-daemon --stacktrace
+            else
+              gradle :${modulo}:assembleDebug --no-daemon --stacktrace
+            fi
+          } 2>&1 | tee "$RUNNER_TEMP/pubblica-java-build.log"
       - name: Raccogli APK e impronte SHA-256
         run: |
           origine='${modulo}/build/outputs/apk'
           [ -d "$origine" ] || { echo "Gradle non ha creato la cartella degli APK: $origine"; exit 1; }
           destinazione="$RUNNER_TEMP/pubblica-java-apk"
+          sdk="\${ANDROID_HOME:-\${ANDROID_SDK_ROOT:-}}"
+          firma="$(find "$sdk/build-tools" -type f -name apksigner 2>/dev/null | sort -V | tail -1)"
+          [ -n "$firma" ] || { echo "apksigner mancante: impossibile verificare la firma APK."; exit 1; }
           prodotti=0
           while IFS= read -r -d '' apk; do
+            python3 -c 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); sys.exit(1 if z.testzip() else 0)' "$apk"
+            "$firma" verify --verbose --print-certs "$apk"
             relativo="\${apk#"$origine"/}"
             cartella="$destinazione/$(dirname "$relativo")"
             nome="$(basename "$apk")"
@@ -6698,6 +6792,14 @@ jobs:
           name: java-android-debug-apk
           path: \${{ runner.temp }}/pubblica-java-apk/
           if-no-files-found: error
+      - name: Conserva log anche se la compilazione fallisce
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: java-build-log
+          path: \${{ runner.temp }}/pubblica-java-build.log
+          if-no-files-found: warn
+          retention-days: 7
 `;
 }
 

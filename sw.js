@@ -11,6 +11,7 @@ const FILE = [
   'index.html',
   'manifest.webmanifest',
   'versione.js',
+  'i18n.js',
   'icone/icona-192.png',
   'icone/icona-512.png',
   'icone/icona-maskable-512.png',

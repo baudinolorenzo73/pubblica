@@ -6,6 +6,8 @@
 
 **GitHub dal telefono · APK ed EXE senza un PC**
 
+[English overview](README_EN.md) · [Guida in italiano](README.md)
+
 ![PWA](https://img.shields.io/badge/PWA-installabile-00f0ff?style=flat-square&labelColor=0b0b1a)
 ![Offline](https://img.shields.io/badge/funziona-offline-39ff88?style=flat-square&labelColor=0b0b1a)
 ![Lingua](https://img.shields.io/badge/lingua-italiano-ff2bd6?style=flat-square&labelColor=0b0b1a)
@@ -149,6 +151,25 @@ Le richieste a GitHub non passano mai dalla cache: Pubblica vede sempre lo stato
 - Le regole di sicurezza della pagina (Content-Security-Policy) permettono connessioni solo verso GitHub, i suoi server di file e PyPI.
 
 ## Novità
+
+### 3.21.0
+
+- Selettore **IT / EN** nell'intestazione: al primo avvio propone la lingua del dispositivo e conserva la scelta sul dispositivo. Nessun servizio di traduzione remoto.
+- Anteprima inglese per menu, navigazione e azioni principali; alcune schermate avanzate e i messaggi tecnici restano in italiano. Le parole di conferma `CREA`, `SVUOTA` ed `ELIMINA` non cambiano.
+- `i18n.js` incluso nella cache offline della PWA. Repository, token e dati salvati non vengono modificati dal cambio lingua.
+
+### 3.20.1
+
+- Il collegamento «Apri il sito per installarlo» è una scheda del menu «Sito e PWA», allineata agli altri comandi.
+- Aggiunta una presentazione inglese del progetto in `README_EN.md`.
+
+### 3.20.0
+
+- Compila → Analizza log: diagnosi locale con suggerimenti per Java, Gradle, SDK/NDK, dipendenze, rete, memoria e librerie Python; integrata anche negli errori del monitor APK/EXE.
+- APK Java: log recuperabile anche a compilazione fallita; verifica ZIP e firma prima di consegnare gli APK.
+- EXE: controllo strutturale PE prima del confezionamento.
+- PWA progetto: identità manifest, errori distinti e protezione dai doppi clic; resta l'installazione dal sito per i browser non compatibili.
+- Analisi HTML più prudente sull'offline. Dettagli e limiti in [docs/revisione-progetti.md](docs/revisione-progetti.md); licenze in [docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md).
 
 ### 3.19.3
 
