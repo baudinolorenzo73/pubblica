@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="icone/icona-512.png" width="128" alt="Icona di Pubblica: una P neon ciano su fondo scuro">
+<img src="icone/icona-pubblica-v2-512.png" width="128" alt="Icona di Pubblica: una P ciano con freccia di caricamento">
 
 # PUBBLICA
 
@@ -32,8 +32,7 @@ Il lavoro pesante lo fa GitHub, gratis: il telefono invia solo i file e ti mostr
 |---|---|---|
 | 🚀 | **Pubblica su GitHub** | Scegli uno ZIP, dei file o una cartella. Pubblica mostra cosa aggiunge, modifica e toglie, poi invia tutto in **un solo commit** (tutto o niente). |
 | 🛠️ | **Compila** | 📱 APK da Python o HTML · 🐍 APK con Kivy · ☕ APK Java Android · 🪟 EXE per Windows |
-| 🌐 | **Sito e PWA** | Apri il sito · Rendi il sito installabile · Installa PWA del progetto attivo · 🩺 Controlla e ripara · Collegamenti |
-| 🗂️ | **Repository** | Apri su GitHub · Crea · Svuota · 💻 Installa in Termux · Elimina |
+| 🧰 | **Utility** | Sito e PWA: apri, installa, controlla · Repository: apri, crea, svuota, elimina, Termux |
 | ⚙ | **Impostazioni** | L'icona in alto a sinistra: token, repository, preferenze |
 
 ## In 30 secondi
@@ -85,12 +84,14 @@ flowchart LR
 
 > Sul PC, al primo avvio Windows può dire «Windows ha protetto il PC»: **Ulteriori informazioni → Esegui comunque**. Succede con tutti i programmi non firmati.
 
-### 🌐 Sito e PWA
-- **Apri il sito**: apre la pagina GitHub Pages del progetto (se Pages è spento, lo attiva).
-- **Rendi il sito installabile**: aggiunge manifest, service worker e icone, solo se mancano e dopo la tua conferma.
-- **🩺 Controlla e ripara**: verifica ramo, Pages, pagina iniziale, riferimenti, manifest, service worker e icone. Mostra le **correzioni sicure** e le applica solo dopo conferma, senza mai cancellare file.
+### 🧰 Utility
 
-### 🗂️ Repository
+#### 🌐 Sito e PWA
+- **Apri il sito**: apre la pagina GitHub Pages del progetto (se Pages è spento, lo attiva).
+- **Installa sul dispositivo**: chiede la conferma al browser per il progetto attivo oppure apre il sito per installarlo dal menu. Occorre usare l'indirizzo HTTPS, non un file HTML locale. L'icona compare sul dispositivo in uso; verifica l'uso senza rete con la modalità aereo dopo aver aperto l'app almeno una volta online. La sola installazione non garantisce che dati e funzioni del progetto siano offline.
+- **🩺 Controlla e ripara**: con «Controlla tutto» verifica ramo, Pages, pagina iniziale, riferimenti, manifest, service worker, icone e sito online. Può rendere il sito installabile aggiungendo i file PWA mancanti. Mostra le **correzioni sicure** e le applica solo dopo conferma, senza mai cancellare file.
+
+#### 🗂️ Repository
 - Crea, svuota, elimina (per eliminare devi scrivere «ELIMINA» e il nome del repository: niente cancellazioni per sbaglio).
 - **💻 Installa in Termux**: spunti i repository e Pubblica prepara il comando `installa-repo`, che li scarica in `~/progetti`, installa `requirements.txt` e crea un comando per avviarli.
 
@@ -122,7 +123,7 @@ In **⚙ Impostazioni → Accesso**, il pulsante «Controlla il mio token» dice
 
 1. Su GitHub crea il repository `pubblica` e attiva **Pages** sul ramo principale, cartella `/ (root)`.
 2. Carica lì il contenuto di questo ZIP.
-3. Dopo 1–3 minuti apri `https://baudinolorenzo73.github.io/pubblica/` e tocca **📲 Installa**.
+3. Dopo 1–3 minuti apri `https://baudinolorenzo73.github.io/pubblica/` e tocca **📲 Installa Pubblica**.
 
 ## Aggiornare Pubblica
 
@@ -151,6 +152,53 @@ Le richieste a GitHub non passano mai dalla cache: Pubblica vede sempre lo stato
 - Le regole di sicurezza della pagina (Content-Security-Policy) permettono connessioni solo verso GitHub, i suoi server di file e PyPI.
 
 ## Novità
+
+### 3.21.9
+
+- Prima di pubblicare uno ZIP o una cartella, l’anteprima mostra il repository e il ramo. Pubblica confronta i nomi e, se presente, il campo `repository` (`proprietario/nome`) in `versione.json`. Se la destinazione è dubbia o diversa, richiede il nome completo. ZIP e cartelle non partono mai in automatico.
+- Prima dell’invio Pubblica verifica che GitHub confermi lo stesso repository e lo stesso ramo dell’anteprima.
+
+### 3.21.8
+
+- Menu e guide più brevi. In Utility, «ZIP e link» non ripete «Apri repository».
+- «Controlla tutto» riusa i dati del repository e aggiorna entrambi i risultati dopo una riparazione. Pubblica rilegge lo stato di Pages dopo l'invio.
+- La PWA usa `index.html` per l'avvio offline e limita la propria cache alla cartella in cui è installata.
+- [Report del controllo finale](docs/controllo-finale.md).
+
+### 3.21.7
+
+- I sottomenu «Sito e PWA» e «Repository» sono ora una sola schermata «Utility», con due gruppi di comandi. Tutti i pulsanti restano disponibili e il tasto Indietro delle schermate interne torna a Utility.
+- Corretta la navigazione verso «Analizza log di compilazione», che prima non mostrava la schermata.
+
+### 3.21.6
+
+- Nel menu principale, «Escludi repository -exe dal menu» nasconde le destinazioni EXE senza eliminarle da GitHub o dall'elenco delle impostazioni. La preferenza resta salvata sul dispositivo ed è esportata con le impostazioni.
+- Se il progetto attivo è un `-exe`, il filtro sceglie un altro progetto disponibile. Se esistono soltanto repository `-exe`, il filtro non si attiva e avvisa.
+
+### 3.21.5
+
+- Il menu «Progetto attivo» mostra solo il nome del repository, senza ripetere il proprietario o il soprannome. L'identificativo completo resta nel valore selezionato e nelle impostazioni; se due proprietari hanno un repository con lo stesso nome, il menu li mostra per intero per evitare errori.
+- I repository con suffisso `-exe` sono destinazioni separate create automaticamente quando scegli «Pubblica e compila EXE» per un nuovo programma; non vengono rinominati né eliminati da questa modifica.
+
+### 3.21.4
+
+- Unico «Apri il sito (HTML)» in Sito e PWA: «Collegamenti» conserva repository, ZIP e copia del link, senza ripetere l'apertura del sito.
+- «Controlla tutto» esegue in sequenza il controllo del repository e del sito online; la riparazione rimane separata e richiede conferma.
+- «Installa» in alto è ora «Installa Pubblica», per distinguerlo dall'installazione del progetto selezionato.
+
+### 3.21.3
+
+- Eliminato «Rendi il sito installabile»: apriva lo stesso controllo di «Controlla e ripara». Quest'ultimo verifica anche la PWA e propone le correzioni prima di applicarle, con conferma esplicita.
+- Aggiornati i messaggi del pulsante di installazione e del sito: indicano l'unico percorso di riparazione rimasto.
+
+### 3.21.2
+
+- Nel menu «Sito e PWA» resta un solo pulsante «Installa sul dispositivo» per il progetto attivo. Se il browser non consente l'installazione diretta, apre il sito e spiega come confermarla. Il pulsante «Apri il sito (HTML)» resta disponibile per la navigazione e come ripiego.
+- Chiarito che l'installazione non è silenziosa e che il funzionamento offline dipende dalla cache del singolo progetto. Pubblica stessa apre l'interfaccia offline, ma operazioni GitHub e compilazioni richiedono la rete.
+
+### 3.21.1
+
+- Nuova icona ciano e magenta di Pubblica: P con freccia di caricamento. Inclusi PNG 192, 512 e maskable per Android/PWA; logo di Lollo invariato.
 
 ### 3.21.0
 

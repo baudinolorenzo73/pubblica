@@ -15,7 +15,7 @@ for (const [i, m] of [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)
   if (!/type="text\/plain"/.test(m[1])) new vm.Script(m[2], { filename: 'script-' + i });
 }
 const versione = JSON.parse(fs.readFileSync(path.join(base, 'versione.json'))).versione;
-assert.equal(versione, '3.21.0');
+assert.match(versione, /^\d+\.\d+\.\d+$/);
 const i18n = fs.readFileSync(path.join(base, 'i18n.js'), 'utf8');
 new vm.Script(i18n, { filename: 'i18n.js' });
 assert.match(html, /<script src="i18n.js" defer><\/script>/);
@@ -48,11 +48,155 @@ assert.match(fs.readFileSync(path.join(base, 'sw.js'), 'utf8'), /'i18n.js'/);
   ic.window.PubblicaI18n.setLanguage('en');
   assert.equal(label.nodeValue, 'Check and repair');
 }
-const siteMenu = html.match(/<section id="v-g-sito"[\s\S]*?<\/section>/)?.[0] || '';
-assert.match(siteMenu, /<div class="menu">[\s\S]*id="installa-repo-link" class="btn voce"[\s\S]*<\/div>/);
-assert.equal((siteMenu.match(/id="installa-repo-link"/g) || []).length, 1);
+const siteMenu = html.match(/<section id="v-g-utility"[\s\S]*?<\/section>/)?.[0] || '';
+assert.equal((siteMenu.match(/id="voce-installa-repo"/g) || []).length, 1);
+assert.doesNotMatch(siteMenu, /id="voce-pwa"|Rendi il sito installabile/);
+assert.match(siteMenu, /data-vai="diagnosi"/);
+for (const destination of ['link', 'crea', 'svuota', 'installa', 'elimina']) assert.match(siteMenu, new RegExp('data-vai="' + destination + '"'));
+assert.doesNotMatch(html, /id="v-g-sito"|id="v-g-repo"|data-vai="g-sito"|data-vai="g-repo"/);
+assert.match(html, /const VISTE = \[[^\]]*'g-utility'[^\]]*'log'/);
+assert.match(html, /const PADRE = \{[^}]*diagnosi: 'g-utility'[^}]*elimina: 'g-utility'/);
+assert.match(html, /id="btn-installa"[^>]*>📲 Installa Pubblica<\/button>/);
+assert.doesNotMatch(html, /id="online-controlla"|id="online-apri"/);
+assert.doesNotMatch(html.match(/<section id="v-link"[\s\S]*?<\/section>/)?.[0] || '', /Apri il sito e scarica lo ZIP/);
+assert.doesNotMatch(part('async function pannelloApri(', '/* ----------'), /riga\.append\(bottoneApri\('🗺️ Apri il sito'/);
+async function provaDiagnosi() {
+  const calls = [];
+  const rapporto = { repo: 'lollo/prova' };
+  const check = { CFG: { attivo: rapporto.repo }, DIAG: { occupato: false }, S: { occupato: false },
+    azzeraCollaudo: () => { calls.push('azzera'); },
+    controllaRepository: async () => { calls.push('repository'); return rapporto; },
+    collaudaOnline: async x => { assert.equal(x, rapporto); calls.push('online'); },
+    $: () => ({ addEventListener() {} }) };
+  vm.runInNewContext(part('async function controllaTutto()', "$('#diag-ripara').addEventListener"), check);
+  await check.controllaTutto();
+  assert.deepEqual(calls, ['azzera', 'repository', 'online']);
+  calls.length = 0;
+  check.controllaRepository = async () => undefined;
+  await check.controllaTutto();
+  assert.deepEqual(calls, ['azzera']);
+}
+function provaAnteprima() {
+  const wf = '.github/workflows/', java = wf + 'build-java-apk.yml';
+  const stato = { src: { completo: true, files: new Map([['index.html', { sha: 'nuovo' }], ['app.js', { sha: 'nuovo-js' }]]) },
+    ctx: { tree: ['index.html', 'vecchio.js', '.nojekyll', wf + 'build-apk.yml', 'firma/chiave.jks'].map(path => ({ path, sha: 'vecchio', type: 'blob' })) } };
+  const sim = { S: stato, WF: wf, WF_JAVA: java, listaProtetti: () => ['.nojekyll'], TextDecoder };
+  vm.runInNewContext(part('function calcola(includiWf)', '/* Impedisce di pubblicare'), sim);
+  const completo = sim.calcola(false);
+  assert.deepEqual([...completo.aggiunti], ['app.js']);
+  assert.deepEqual([...completo.modificati], ['index.html']);
+  assert.deepEqual([...completo.eliminati], ['vecchio.js']);
+  assert.deepEqual([...completo.conservati], ['.nojekyll']);
+  stato.src.completo = false;
+  assert.equal(sim.calcola(false).eliminati.length, 0);
+  stato.src.java = 'app'; stato.src.completo = true; stato.src.files.set(java, { sha: 'workflow-java' });
+  const pacchettoJava = sim.calcola(false);
+  assert.ok(pacchettoJava.aggiunti.includes(java));
+  assert.equal(pacchettoJava.eliminati.length, 0);
+  vm.runInNewContext(part('const ESEMPI_ENV', '/* Preflight sul contenuto'), sim);
+  assert.throws(() => sim.verificaVoce('../index.html'));
+  assert.throws(() => sim.verificaVoce('app/.env'));
+  assert.throws(() => sim.verificaVoce('app/credentials.json'));
+  assert.doesNotThrow(() => sim.verificaVoce('app/.env.example'));
+}
+async function provaDestinazione() {
+  const repo = 'lollo/pubblica';
+  const c = { aggiunti: ['index.html'], modificati: [], eliminati: [] };
+  const ctx = { repo, ramo: 'main', id: 17 };
+  const zip = { tipoOrigine: 'zip', nomeOrigine: 'Pubblica-v3.21.9-destinazione.zip' };
+  const campi = new Map(), messaggi = [], richieste = [];
+  const sim = {
+    CFG: { attivo: repo }, S: { src: zip, ctx, calc: c, perRepo: repo }, TOKEN: 'mock', AbortController,
+    $: id => { if (!campi.has(id)) campi.set(id, { value: '' }); return campi.get(id); },
+    pulisci() {}, msg: (_id, _tipo, msg) => messaggi.push(msg), occupato: si => { sim.S.occupato = si; },
+    gh: async (url, opts) => { richieste.push([url, opts.metodo || 'GET']); return { dati: { id: 18, full_name: repo, default_branch: 'main' } }; },
+    inviaBlob: () => assert.fail('Nessuna scrittura deve partire con una destinazione cambiata')
+  };
+  vm.runInNewContext(part('function destinazioneSorgente(', 'async function sorgenteDa('), sim);
+  vm.runInNewContext(part('function verificaIdentitaRepo(', 'const verNum'), sim);
+  vm.runInNewContext(part('function aggiornaPulsantePubblica()', 'function mostra()'), sim);
+  const inizio = html.indexOf('async function pubblica(automatica');
+  vm.runInNewContext(html.slice(inizio, html.indexOf('\n}\n', inizio) + 2), sim);
+  assert.equal(sim.destinazioneSorgente(zip, repo), 'compatibile');
+  assert.equal(sim.destinazioneSorgente({ tipoOrigine: 'cartella', nomeOrigine: 'Pubblica' }, repo), 'compatibile');
+  assert.equal(sim.destinazioneSorgente({ tipoOrigine: 'cartella', nomeOrigine: 'Spesa' }, repo), 'nome-diverso');
+  assert.equal(sim.destinazioneSorgente({ ...zip, cartellaProgetto: 'Spesa' }, repo), 'nome-diverso');
+  assert.equal(sim.destinazioneSorgente({ tipoOrigine: 'zip', nomeOrigine: 'backup.zip' }, repo), 'incerto');
+  assert.equal(sim.destinazioneSorgente({ ...zip, repoDichiarato: 'altra-persona/pubblica' }, repo), 'dichiarato-diverso');
+  assert.equal(sim.confermaDestinazioneValida(zip, repo, 'lollo/spesa', repo, repo), false);
+  assert.equal(sim.invioRapidoConsentito({ tipoOrigine: 'file' }, 'file'), true);
+  assert.equal(sim.invioRapidoConsentito({ tipoOrigine: 'cartella' }, 'compatibile'), false);
+  assert.doesNotThrow(() => sim.verificaIdentitaRepo(repo, { ...ctx, full_name: 'Lollo/Pubblica', default_branch: 'main' }, ctx));
+  assert.throws(() => sim.verificaIdentitaRepo(repo, { ...ctx, full_name: repo, default_branch: 'dev' }, ctx));
+  await sim.pubblica(true); // ZIP compatibile: neppure con invio rapido parte una richiesta.
+  assert.equal(richieste.length, 0);
+  sim.S.src = { ...zip, nomeOrigine: 'spesa.zip' };
+  sim.aggiornaPulsantePubblica();
+  assert.equal(sim.$('#btn-pubblica').disabled, true);
+  await sim.pubblica();
+  assert.equal(richieste.length, 0);
+  assert.match(messaggi.at(-1), /non confermata/);
+  sim.$('#in-destinazione').value = 'lollo/spesa';
+  await sim.pubblica();
+  assert.equal(richieste.length, 0);
+  sim.$('#in-destinazione').value = repo;
+  sim.aggiornaPulsantePubblica();
+  assert.equal(sim.$('#btn-pubblica').disabled, false);
+  await sim.pubblica(); // ID del repository cambiato: resta una sola lettura, nessuna scrittura.
+  assert.deepEqual(richieste, [['/repos/lollo/pubblica', 'GET']]);
+  assert.match(messaggi.at(-1), /non conferma la destinazione/);
+
+  const enc = new TextEncoder();
+  const contenuto = [{ path: 'index.html', dati: enc.encode('<title>Pubblica</title>') },
+    { path: 'versione.json', dati: enc.encode('{"repository":"lollo/pubblica"}') }];
+  const acquisizione = { window: { crypto: {} }, crypto: { subtle: {} }, CFG: sim.CFG, S: {}, $: sim.$,
+    leggiZip: async () => contenuto, leggiLoose: async () => contenuto, radice: voci => ({ voci }),
+    normRepo: s => s, testoUtf8: s => new TextDecoder().decode(s), shaBlob: async () => 'sha', MARCATORE_JAVA: '__java__' };
+  vm.runInNewContext(part('async function sorgenteDa(', '/* ---------- stato del repository'), acquisizione);
+  const daZip = await acquisizione.sorgenteDa([{ name: 'pubblica-v3.21.9.zip' }]);
+  const daDir = await acquisizione.sorgenteDa([{ name: 'risorsa.zip', webkitRelativePath: 'pubblica/risorsa.zip' }]);
+  assert.equal(daZip.tipoOrigine, 'zip'); assert.equal(daZip.repoDichiarato, repo);
+  assert.equal(daDir.tipoOrigine, 'cartella'); assert.equal(daDir.nomeOrigine, 'pubblica');
+}
+assert.doesNotMatch(siteMenu, /installa-repo-link|Apri il sito per installarlo/);
+assert.match(siteMenu, /L’uso offline dipende dall’app/);
+assert.match(siteMenu, /ZIP e link/);
+assert.match(html, /pannelloApri\(repo, '', undefined, false\)/);
+{
+  const elenco = html.match(/const VISTE = \[([^\]]+)\]/)[1];
+  const viste = new Set([...elenco.matchAll(/'([^']+)'/g)].map(m => m[1]));
+  for (const [, destinazione] of html.matchAll(/data-vai="([a-z-]+)"/g)) assert.ok(viste.has(destinazione), destinazione);
+  for (const vista of viste) assert.equal((html.match(new RegExp(`id="v-${vista}"`, 'g')) || []).length, 1, vista);
+}
 assert.ok(html.includes("const VERSIONE = self.VERSIONE || '" + versione + "'"));
 assert.ok(fs.readFileSync(path.join(base, 'versione.js'), 'utf8').includes("self.VERSIONE = '" + versione + "'"));
+{
+  const options = [];
+  const menu = { replaceChildren: (...items) => options.push(...items) };
+  const cfg = { repo: [
+    { id: 'lollo/pubblica', nome: 'Il mio programma' },
+    { id: 'lollo/mappa-exe', nome: '' },
+    { id: 'altro/pubblica', nome: '' }
+  ] };
+  const code = part('  const visibili = CFG.escludiExe ?', '  sel.value = CFG.attivo;');
+  vm.runInNewContext(code, { CFG: cfg, sel: menu, Option: class { constructor(text, value) { this.text = text; this.value = value; } } });
+  assert.deepEqual(options.map(x => x.text), ['lollo/pubblica', 'mappa-exe', 'altro/pubblica']);
+  assert.deepEqual(options.map(x => x.value), cfg.repo.map(x => x.id));
+  options.length = 0;
+  cfg.escludiExe = true;
+  vm.runInNewContext(code, { CFG: cfg, sel: menu, Option: class { constructor(text, value) { this.text = text; this.value = value; } } });
+  assert.deepEqual(options.map(x => x.value), ['lollo/pubblica', 'altro/pubblica']);
+  const clean = { CFG_DEF: { repo: [], utente: 'lollo', nota: 'nota', protetti: '', ricordaToken: true },
+    PROPRIETARIO: 'lollo', normRepo: s => s };
+  vm.runInNewContext(part('function pulisciCfg(c)', 'let CFG ='), clean);
+  const updated = clean.pulisciCfg({ ...cfg, attivo: 'lollo/mappa-exe', escludiExe: true });
+  assert.equal(updated.attivo, 'lollo/pubblica');
+  assert.equal(updated.escludiExe, true);
+  assert.equal(updated.repo.length, 3);
+  const onlyExe = clean.pulisciCfg({ repo: [{ id: 'lollo/mappa-exe' }], attivo: 'lollo/mappa-exe', escludiExe: true });
+  assert.equal(onlyExe.escludiExe, false);
+  assert.equal(onlyExe.attivo, 'lollo/mappa-exe');
+}
 
 const elements = new Map(), handlers = new Map();
 const $ = id => {
@@ -70,7 +214,90 @@ const click = handlers.get('#voce-installa-repo:click');
 const site = { stato: 'attivo', url: 'https://lollo.example/app/', manifest: 'https://lollo.example/app/manifest.json', manifestId: 'https://lollo.example/app/', pwa: true };
 ctx.SITI.set('lollo/prova', site);
 
+async function provaPagine() {
+  const richieste = [];
+  const base = { TOKEN: 'mock', URL, sitoHttps: x => new URL(x).protocol === 'https:', cartellaPages: () => 'docs',
+    leggiFileRepo: async () => null,
+    gh: async url => {
+      richieste.push(url);
+      if (url.endsWith('/pages')) return { dati: { html_url: 'https://lollo.github.io/prova/', source: { branch: 'pubblicato' } } };
+      if (url.endsWith('?ref=pubblicato')) return { dati: [{ type: 'file', name: 'index.htm' }] };
+      throw new Error('richiesta imprevista: ' + url);
+    } };
+  vm.runInNewContext(part('const SITI = new Map()', 'function applicaSito('), base);
+  const repo = 'lollo/prova';
+  const primo = base.infoSito(repo), secondo = base.infoSito(repo);
+  assert.equal(primo, secondo);
+  assert.equal((await primo).url, 'https://lollo.github.io/prova/index.htm');
+  assert.equal((await base.infoSito(repo)).stato, 'attivo');
+  assert.equal(richieste.length, 2);
+  base.invalidaSito(repo);
+  await base.infoSito(repo);
+  assert.equal(richieste.length, 4);
+  base.gh = async () => { throw new Error('offline'); };
+  assert.equal((await base.infoSito(repo, true)).stato, 'errore');
+}
+
+async function provaCachePwa() {
+  const sw = fs.readFileSync(path.join(base, 'sw.js'), 'utf8');
+  const manifest = JSON.parse(fs.readFileSync(path.join(base, 'manifest.webmanifest'), 'utf8'));
+  assert.equal(manifest.id, './'); assert.equal(manifest.start_url, './index.html'); assert.equal(manifest.scope, './');
+  for (const icona of manifest.icons) assert.ok(fs.existsSync(path.join(base, icona.src)), icona.src);
+  const scope = 'https://esempio.invalid/pubblica/', start = scope + 'index.html';
+  const handlers = {}, rimossi = [], file = [];
+  const cache = { addAll: async items => { file.push(...items.map(x => x.url)); }, match: async req => (req.url || req) === start ? 'copia offline' : undefined };
+  vm.runInNewContext(sw, { URL, Request: class { constructor(url) { this.url = url; } }, importScripts() {},
+    self: { VERSIONE: versione, registration: { scope }, clients: { claim() {} }, addEventListener: (k, cb) => { handlers[k] = cb; } },
+    caches: { open: async () => cache, keys: async () => ['pubblica:' + scope + ':vecchia', 'pubblica:https://esempio.invalid/altra/:vecchia', 'condivisi-pubblica'], delete: async k => { rimossi.push(k); } },
+    fetch: async req => { if (req.url.endsWith('/disponibile')) return 'online'; throw new Error('offline'); } });
+  let esito;
+  for (const name of ['install', 'activate']) { handlers[name]({ waitUntil: p => { esito = p; } }); await esito; }
+  assert.ok(file.includes('index.html')); assert.ok(!file.includes('./'));
+  for (const f of file) assert.ok(fs.existsSync(path.join(base, f)), f);
+  assert.deepEqual(rimossi, ['pubblica:' + scope + ':vecchia']);
+  function navigate(url, tipo = 'default', method = 'GET') {
+    let response;
+    handlers.fetch({ request: { url, mode: 'navigate', method, cache: tipo }, respondWith: p => { response = p; } });
+    return response;
+  }
+  assert.equal(await navigate(scope), 'copia offline');
+  assert.equal(await navigate(start), 'copia offline');
+  assert.equal(await navigate(scope + 'mancante'), 'copia offline');
+  assert.equal(await navigate(scope + 'disponibile'), 'online');
+  assert.equal(navigate(start, 'no-store'), undefined);
+  assert.equal(navigate('https://api.github.com/repos/lollo/prova'), undefined);
+  assert.equal(navigate('https://esempio.invalid/altra/condividi', 'default', 'POST'), undefined);
+}
+
+async function provaHttp() {
+  const { createServer } = require('node:http');
+  const { once } = require('node:events');
+  const manifest = JSON.parse(fs.readFileSync(path.join(base, 'manifest.webmanifest'), 'utf8'));
+  const URLs = ['index.html', 'sw.js', 'versione.js', 'versione.json', 'i18n.js', 'manifest.webmanifest', 'docs/collaudo-online.cjs', ...manifest.icons.map(i => i.src)];
+  const server = createServer((req, res) => {
+    const file = req.url === '/pubblica/' ? 'index.html' : URLs.find(s => req.url === '/pubblica/' + s);
+    if (!file) return res.writeHead(404).end();
+    fs.createReadStream(path.join(base, file)).on('error', () => res.destroy()).pipe(res);
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const indirizzo = `http://127.0.0.1:${server.address().port}/pubblica/`;
+    for (const file of ['', ...URLs]) {
+      const r = await fetch(indirizzo + file);
+      assert.equal(r.status, 200, file);
+      assert.ok((await r.arrayBuffer()).byteLength, file);
+    }
+  } finally { server.close(); }
+}
+
 (async () => {
+  provaAnteprima();
+  await provaDestinazione();
+  await provaDiagnosi();
+  await provaPagine();
+  await provaCachePwa();
+  await provaHttp();
   await click(); assert.equal(ctx.opened[0][0], site.url);
   assert.match($('#installa-repo-stato').textContent, /Chrome/);
   let calls = 0, options, done;
@@ -132,5 +359,5 @@ with tempfile.TemporaryDirectory() as d:
   except SystemExit:pass
   else:raise AssertionError(kind)
 `], pe);
-  console.log('OK: syntax, versions, PWA ID/cancel/errors/double-click/fallback, log diagnosis, Java YAML/Bash, generated Python and PE fixtures.');
+  console.log('OK: HTML/JS, navigazione/lingua/filtro, destinazione ZIP/cartella, anteprima ZIP/patch/Java, Pages/diagnosi, PWA/HTTP locale, log, workflow Java, Python e file PE di prova.');
 })().catch(e => { console.error(e); process.exitCode = 1; });

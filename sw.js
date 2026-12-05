@@ -5,16 +5,19 @@
    Le richieste a GitHub (api.github.com) NON passano mai dalla cache: vanno sempre in rete. */
 importScripts('versione.js'); // definisce self.VERSIONE
 
-const CACHE = 'pubblica-' + self.VERSIONE;
+const SCOPE = self.registration.scope;
+const START = new URL('index.html', SCOPE).href;
+const SHARE = new URL('condividi', SCOPE).href;
+const PREFISSO_CACHE = 'pubblica:' + SCOPE + ':';
+const CACHE = PREFISSO_CACHE + self.VERSIONE;
 const FILE = [
-  './',
   'index.html',
   'manifest.webmanifest',
   'versione.js',
   'i18n.js',
-  'icone/icona-192.png',
-  'icone/icona-512.png',
-  'icone/icona-maskable-512.png',
+  'icone/icona-pubblica-v2-192.png',
+  'icone/icona-pubblica-v2-512.png',
+  'icone/icona-pubblica-v2-maskable-512.png',
   'icone/logo-lollo.png'
 ];
 
@@ -28,7 +31,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
     for (const nome of await caches.keys()) {
-      if (nome.startsWith('pubblica-') && nome !== CACHE) await caches.delete(nome);
+      if (nome.startsWith(PREFISSO_CACHE) && nome !== CACHE) await caches.delete(nome);
     }
     await self.clients.claim();
   })());
@@ -65,8 +68,8 @@ self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   e.waitUntil((async () => {
     const aperte = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    for (const c of aperte) if ('focus' in c) return c.focus();
-    return self.clients.openWindow('./');
+    for (const c of aperte) if (c.url.startsWith(SCOPE) && 'focus' in c) return c.focus();
+    return self.clients.openWindow(START);
   })());
 });
 
@@ -74,14 +77,20 @@ self.addEventListener('notificationclick', (e) => {
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   const url = new URL(req.url);
-  if (req.method === 'POST' && url.origin === self.location.origin && url.pathname.endsWith('/condividi')) {
+  if (req.method === 'POST' && url.href === SHARE) {
     e.respondWith(riceviCondivisi(req)); return;
   }
-  if (req.method !== 'GET' || url.origin !== self.location.origin || req.cache === 'no-store') return; // Il collaudo live non deve usare la cache della PWA.
+  if (req.method !== 'GET' || !url.href.startsWith(SCOPE) || req.cache === 'no-store') return; // Il collaudo live non deve usare la cache della PWA.
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
-    const inCache = await cache.match(req, { ignoreSearch: true })
-      || (req.mode === 'navigate' ? await cache.match('index.html') : undefined);
-    return inCache || fetch(req);
+    const chiave = req.mode === 'navigate' && url.pathname === new URL(SCOPE).pathname ? START : req;
+    const inCache = await cache.match(chiave, { ignoreSearch: true });
+    if (inCache) return inCache;
+    try { return await fetch(req); }
+    catch (e) {
+      const offline = req.mode === 'navigate' && await cache.match(START);
+      if (offline) return offline;
+      throw e;
+    }
   })());
 });

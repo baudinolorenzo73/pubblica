@@ -7,8 +7,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self' https://api.github.com https://*.github.io https://*.githubusercontent.com https://*.blob.core.windows.net https://pypi.org; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Pubblica</title>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" type="image/png" href="icone/icona-192.png">
-<link rel="apple-touch-icon" href="icone/icona-192.png">
+<link rel="icon" type="image/png" href="icone/icona-pubblica-v2-192.png">
+<link rel="apple-touch-icon" href="icone/icona-pubblica-v2-192.png">
 <script src="versione.js"></script>
 <script src="i18n.js" defer></script>
 <style>
@@ -280,7 +280,7 @@ footer::before{content:"";display:block;height:1px;max-width:860px;margin:0 auto
 </header>
 <div class="barra-app" role="region" aria-label="Versione e aggiornamenti dell'app">
   <span class="ver">Versione <b class="num-versione">…</b></span>
-  <button id="btn-installa" type="button" hidden>📲 Installa</button>
+  <button id="btn-installa" type="button" hidden>📲 Installa Pubblica</button>
   <button id="btn-aggiorna" type="button" class="primario" hidden>⬆ Aggiorna</button>
   <button id="btn-controlla" type="button" hidden>↻ Controlla aggiornamenti</button>
   <p id="stato-app" class="nota" aria-live="polite"></p>
@@ -294,12 +294,12 @@ footer::before{content:"";display:block;height:1px;max-width:860px;margin:0 auto
     <div id="condivisi" class="condivisi" hidden aria-live="polite"></div>
     <label for="sel-attivo" style="margin-top:0">Progetto attivo</label>
     <select id="sel-attivo" aria-label="Progetto attivo"></select>
+    <label class="chk"><input type="checkbox" id="escludi-exe"> <span>Escludi repository -exe dal menu</span></label>
     <div id="avviso-menu"></div>
     <div class="menu">
-      <button type="button" class="voce princ" data-vai="pubblica"><span class="ico">🚀</span><span><b>Pubblica su GitHub</b><small>Scegli lo ZIP: il resto è nelle impostazioni</small></span></button>
-      <button type="button" class="voce princ gruppo" data-vai="g-compila"><span class="ico">🛠️</span><span><b>Compila</b><small>APK da Python o HTML · APK con Kivy · EXE per Windows</small></span></button>
-      <button type="button" class="voce gruppo" data-vai="g-sito"><span class="ico">🌐</span><span><b>Sito e PWA</b><small>Apri il sito · Rendi installabile · Controlla e ripara · Collegamenti</small></span></button>
-      <button type="button" class="voce gruppo" data-vai="g-repo"><span class="ico">🗂️</span><span><b>Repository</b><small>Apri su GitHub · Crea · Svuota · Elimina · Termux</small></span></button>
+      <button type="button" class="voce princ" data-vai="pubblica"><span class="ico">🚀</span><span><b>Pubblica su GitHub</b><small>Scegli i file, controlla l’anteprima e pubblica</small></span></button>
+      <button type="button" class="voce princ gruppo" data-vai="g-compila"><span class="ico">🛠️</span><span><b>Compila</b><small>APK Android · EXE Windows</small></span></button>
+      <button type="button" class="voce gruppo" data-vai="g-utility"><span class="ico">🧰</span><span><b>Utility</b><small>Sito e PWA · Repository · Termux</small></span></button>
     </div>
   </div>
 </section>
@@ -308,7 +308,7 @@ footer::before{content:"";display:block;height:1px;max-width:860px;margin:0 auto
 <section id="v-g-compila" class="vista" hidden>
   <div class="card">
     <div class="sotto-tit"><h2>🛠️ Compila</h2><span class="proj">Progetto: <b class="nome-attivo"></b></span></div>
-    <p class="nota">Trasforma il progetto in un'app da installare. Si compila su GitHub: il telefono non fa fatica.</p>
+    <p class="nota">Scegli il tipo di app. La compilazione avviene su GitHub.</p>
     <div class="menu">
       <button type="button" class="voce princ" data-vai="apk"><span class="ico">📱</span><span><b>APK da Python o HTML</b><small id="apk-menu-stato">Script .py, progetto ZIP o app HTML → app Android</small></span></button>
       <button type="button" class="voce princ" id="voce-kivy"><span class="ico">🐍</span><span><b>APK con Kivy</b><small>App Kivy già pronta (con buildozer.spec o main.py che usa kivy): Buildozer, senza console</small></span></button>
@@ -320,29 +320,22 @@ footer::before{content:"";display:block;height:1px;max-width:860px;margin:0 auto
     </div>
   </div>
 </section>
-<!-- ===================== SOTTOMENU: 🌐 SITO E PWA ===================== -->
-<section id="v-g-sito" class="vista" hidden>
+<!-- ===================== SOTTOMENU: 🧰 UTILITY ===================== -->
+<section id="v-g-utility" class="vista" hidden>
   <div class="card">
-    <div class="sotto-tit"><h2>🌐 Sito e PWA</h2><span class="proj">Progetto: <b class="nome-attivo"></b></span></div>
-    <p class="nota">La pagina online del progetto (GitHub Pages) e l'installazione come app.</p>
+    <div class="sotto-tit"><h2>🧰 Utility</h2><span class="proj">Progetto: <b class="nome-attivo"></b></span></div>
+    <h3>🌐 Sito e PWA</h3>
     <div class="menu">
-      <a id="voce-sito" class="btn voce" target="_blank" rel="noopener" data-testo="Apri il sito (HTML)"><span class="ico">🗺️</span><span><b class="etichetta">Apri il sito (HTML)</b><small id="voce-sito-nota">La pagina online del progetto: da lì «Installa app»</small></span></a>
-      <button type="button" class="voce" id="voce-pwa"><span class="ico">📲</span><span><b>Rendi il sito installabile</b><small id="voce-pwa-nota">Controlla e aggiunge ciò che serve a Chrome per «Installa app»</small></span></button>
-      <button type="button" class="voce" id="voce-installa-repo"><span class="ico">📥</span><span><b>Installa PWA del progetto</b><small>Chiede conferma nei browser compatibili; negli altri apre il sito per installarlo</small></span></button>
-      <button type="button" class="voce" data-vai="diagnosi"><span class="ico">🩺</span><span><b>Controlla e ripara</b><small>Analizza pubblicazione, avvio, PWA e file mancanti</small></span></button>
-      <button type="button" class="voce" data-vai="link"><span class="ico">🔗</span><span><b>Collegamenti</b><small>Apri il sito e scarica lo ZIP</small></span></button>
-      <a id="installa-repo-link" class="btn voce" target="_blank" rel="noopener" hidden><span class="ico">🌐</span><span><b>Apri il sito per installarlo</b><small>Installa dal menu di Chrome o Edge, con conferma</small></span></a>
+      <a id="voce-sito" class="btn voce" target="_blank" rel="noopener" data-testo="Apri il sito (HTML)"><span class="ico">🗺️</span><span><b class="etichetta">Apri il sito (HTML)</b><small id="voce-sito-nota">Vedi il progetto online</small></span></a>
+      <button type="button" class="voce" id="voce-installa-repo"><span class="ico">📥</span><span><b>Installa sul dispositivo</b><small>Installa il progetto attivo come app</small></span></button>
+      <button type="button" class="voce" data-vai="diagnosi"><span class="ico">🩺</span><span><b>Controlla e ripara</b><small>Verifica il sito e la PWA; mostra le correzioni prima di applicarle</small></span></button>
+      <button type="button" class="voce" data-vai="link"><span class="ico">🔗</span><span><b>ZIP e link</b><small>Scarica i sorgenti o copia il link del progetto</small></span></button>
     </div>
     <p id="installa-repo-stato" class="nota" role="status" aria-live="polite"></p>
-  </div>
-</section>
-<!-- ===================== SOTTOMENU: 🗂️ REPOSITORY ===================== -->
-<section id="v-g-repo" class="vista" hidden>
-  <div class="card">
-    <div class="sotto-tit"><h2>🗂️ Repository</h2><span class="proj">Progetto: <b class="nome-attivo"></b></span></div>
-    <p class="nota">Gestione dei repository su GitHub e copia in Termux.</p>
+    <p class="nota">L’installazione richiede conferma. L’uso offline dipende dall’app.</p>
+    <h3>🗂️ Repository</h3>
     <div class="menu">
-      <a id="voce-apri" class="btn voce" target="_blank" rel="noopener" href="https://github.com/" data-url="https://github.com/" data-testo="Apri repository"><span class="ico">🌐</span><span><b class="etichetta">Apri repository</b><small>Su GitHub. Dopo una pubblicazione si attiva in 60 secondi; se vedi la versione vecchia, ricarica la pagina</small></span></a>
+      <a id="voce-apri" class="btn voce" target="_blank" rel="noopener" href="https://github.com/" data-url="https://github.com/" data-testo="Apri repository"><span class="ico">🌐</span><span><b class="etichetta">Apri repository</b><small>Vedi i file del progetto su GitHub</small></span></a>
       <button type="button" class="voce" data-vai="crea"><span class="ico">➕</span><span><b>Crea un repository</b><small>Nome e conferma, il resto è automatico</small></span></button>
       <button type="button" class="voce" data-vai="svuota"><span class="ico">🧹</span><span><b>Svuota un repository</b><small>Cancella i file, tiene la cronologia</small></span></button>
       <button type="button" class="voce" data-vai="installa"><span class="ico">💻</span><span><b>Installa in Termux</b><small>Un comando per scaricare i tuoi repository nel terminale</small></span></button>
@@ -459,6 +452,11 @@ footer::before{content:"";display:block;height:1px;max-width:860px;margin:0 auto
   <div class="card" id="card-anteprima" hidden>
     <h2>Anteprima</h2>
     <div id="riassunto"></div>
+    <div id="verifica-destinazione" aria-live="polite"></div>
+    <div id="box-destinazione" hidden>
+      <label for="in-destinazione">Per confermare, scrivi proprietario/nome del repository:</label>
+      <input id="in-destinazione" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+    </div>
     <div class="conta" id="conta"></div>
     <ul class="elenco" id="elenco" aria-label="File interessati"></ul>
     <div id="box-elimina" hidden>
@@ -482,9 +480,9 @@ footer::before{content:"";display:block;height:1px;max-width:860px;margin:0 auto
 <!-- ===================== COLLEGAMENTI ===================== -->
 <section id="v-link" class="vista" hidden>
   <div class="card">
-    <h2>Collegamenti</h2>
+    <h2>ZIP e link</h2>
     <div class="proj">Progetto: <b class="nome-attivo"></b></div>
-    <p class="nota">Per i repository privati il browser deve aver fatto l'accesso a GitHub.</p>
+    <p class="nota">Repository privato? Accedi a GitHub nel browser per scaricare lo ZIP.</p>
     <div id="esito-link" aria-live="polite"></div>
   </div>
 </section>
@@ -505,20 +503,17 @@ footer::before{content:"";display:block;height:1px;max-width:860px;margin:0 auto
   <div class="card">
     <h2>Controlla e ripara repository</h2>
     <div class="proj">Progetto: <b class="nome-attivo"></b></div>
-    <p class="nota">Controlla ramo pubblicato, GitHub Pages, pagina iniziale, riferimenti locali, manifest, service worker, icone e ultima distribuzione. Non elimina né sovrascrive file applicativi.</p>
+    <p class="nota">Verifica i file, la PWA e il sito online. Nessuna modifica senza conferma.</p>
     <div class="riga">
-      <button type="button" class="primario" id="diag-controlla">🩺 Avvia controllo</button>
+      <button type="button" class="primario" id="diag-controlla">🩺 Controlla tutto</button>
       <button type="button" id="diag-ripara" hidden>🛠️ Applica correzioni sicure</button>
     </div>
     <div id="diag-esito" aria-live="polite"></div>
     <ul id="diag-lista" class="elenco"></ul>
   </div>
   <div class="card">
-    <h2>Collauda il sito online</h2>
-    <p class="nota">Confronta GitHub Pages con il ramo atteso e controlla la risposta del sito, quando il browser la rende leggibile. Non modifica il repository.</p>
+    <h2>Risultato online</h2>
     <div class="riga">
-      <button type="button" class="primario" id="online-controlla">Controlla il sito online</button>
-      <a class="btn" id="online-apri" target="_blank" rel="noopener" hidden>Apri il sito</a>
       <button type="button" id="online-kit" hidden>Scarica workflow Playwright</button>
     </div>
     <div id="online-esito" aria-live="polite"></div>
@@ -765,22 +760,13 @@ footer::before{content:"";display:block;height:1px;max-width:860px;margin:0 auto
   <section class="card">
     <h2><span class="n">6</span>Guida passo-passo</h2>
     <div class="corpo">
-      <details open>
+      <details>
         <summary>A · Tutto automatico dal telefono (consigliato)</summary>
         <ol>
-          <li><b>Una volta sola</b>: crea il token in <i>Impostazioni → 1 · Accesso a GitHub</i>
-            (istruzioni in «Come creare il token»). Per gli APK servono i permessi <code>repo</code> e <code>workflow</code>.</li>
-          <li>Carica lo script o lo ZIP del progetto (punto 1) e controlla che l'analisi (punto 2) non segnali errori rossi.</li>
-          <li>Nel punto 5 controlla il nome del repository. Viene proposto <code>tuonome/<span class="pk"></span></code>:
-            se non esiste viene creato. Usa un repository <b>solo per questa app</b>.</li>
-          <li>Premi <b>Pubblica su GitHub e compila</b>. Vedi i passaggi uno per uno; poi parte la compilazione con il
-            tempo trascorso. La prima volta servono 20–40 minuti, le successive meno.</li>
-          <li>Quando finisce compare il riquadro verde <b>Scarica APK</b>. Tocca, apri il file scaricato e installa.
-            La prima volta Android chiede di consentire «Installa app sconosciute» al browser: consentilo.</li>
-          <li><b>Per aggiornare</b>: modifica lo script qui e premi di nuovo lo stesso pulsante. Vengono inviati solo i file
-            cambiati, la versione sale da sola e la nuova app si installa sopra la vecchia senza perdere i dati.</li>
-          <li><b>Se fallisce</b>: qui compaiono il passaggio che si è fermato, le ultime righe del log con il pulsante
-            <i>Copia il log</i> e, se possibile, un suggerimento. Incolla il log a Claude.</li>
+          <li>Collega GitHub in <b>Impostazioni → Accesso</b>, poi carica il progetto.</li>
+          <li>Usa un repository dedicato. Premi <b>Pubblica su GitHub e compila</b>.</li>
+          <li>A build riuscita, premi <b>Scarica APK</b>. Per aggiornare senza disinstallare, mantieni nome pacchetto e firma.</li>
+          <li>Se la build fallisce, apri <b>Compila → Analizza log di compilazione</b>. Non incollare credenziali.</li>
         </ol>
       </details>
       <details>
@@ -858,28 +844,23 @@ pip install --upgrade buildozer "cython==0.29.33" setuptools</pre></li>
 <section id="v-config" class="vista" hidden>
   <div class="card">
     <h2>1 · Accesso a GitHub</h2>
-    <p class="nota">Il token resta nel browser di questo dispositivo. La pagina parla solo con <code>api.github.com</code> (lo impone anche il browser).</p>
-    <p class="nota">⚠ Se apri questa pagina da <code>…github.io</code>, tutte le tue app su quel dominio condividono la memoria del browser. Più sicuro: aprila come file salvato sul telefono, oppure non far ricordare il token.</p>
+    <p class="nota">Usa un token con i soli permessi necessari. Non salvarlo se sullo stesso dominio ospiti app di cui non ti fidi.</p>
     <div id="guida-token" class="riquadro-token">
       <h3>🔑 Non hai ancora il token? Chiedilo a GitHub</h3>
-      <p class="nota">Il token è una «password per le app»: serve a Pubblica per scrivere sui tuoi repository al posto tuo. Scegli cosa vuoi fare e premi il pulsante: GitHub si apre già compilato.</p>
+      <p class="nota">Scegli le funzioni che ti servono, poi apri GitHub.</p>
       <label class="chk"><input type="checkbox" id="tk-pubblica" checked disabled> <span><b>Pubblicare e leggere i repository</b> (sempre incluso)</span></label>
       <label class="chk"><input type="checkbox" id="tk-apk" checked> <span><b>Compilare APK ed EXE</b> (serve per i file dei workflow)</span></label>
-      <label class="chk"><input type="checkbox" id="tk-crea"> <span><b>Creare ed eliminare repository</b> da qui (permesso più potente: attivalo solo se serve)</span></label>
+      <label class="chk"><input type="checkbox" id="tk-crea"> <span><b>Eliminare repository</b> (attivalo solo se ti serve)</span></label>
       <div class="riga" style="margin-top:8px">
         <a id="tk-classico" class="btn primario" target="_blank" rel="noopener">🔑 Chiedi il token a GitHub</a>
         <button id="tk-controlla" type="button">✔ Controlla il mio token</button>
       </div>
       <div id="tk-esito" aria-live="polite"></div>
-      <details open>
-        <summary>Passo per passo (la prima volta)</summary>
+      <details>
+        <summary>Come creare il token</summary>
         <ol>
-          <li>Premi <b>«Chiedi il token a GitHub»</b>: si apre github.com. Se non sei già dentro, accedi con il tuo account.</li>
-          <li>GitHub mostra la pagina <b>«New personal access token (classic)»</b>. Il nome e le caselle giuste sono già compilati: <b>non cambiare le caselle spuntate</b>.</li>
-          <li>Nel campo <b>Expiration</b> (scadenza) scegli <b>30 days</b> o <b>90 days</b>. Alla scadenza ne rifai uno uguale: è più sicuro di un token che non scade mai.</li>
-          <li>Scorri in fondo e premi il pulsante verde <b>«Generate token»</b>.</li>
-          <li>Compare un codice che inizia con <code>ghp_…</code>. <b>Copialo subito</b> (icona dei due quadratini): GitHub lo mostra una volta sola. Se lo perdi, ne crei un altro.</li>
-          <li>Torna qui, incolla il codice nel campo <b>«Token personale»</b> e premi <b>«Salva e verifica»</b>. Deve comparire «✓ Collegato come …».</li>
+          <li>Premi <b>Chiedi il token a GitHub</b>. Scegli una scadenza breve e conferma con <b>Generate token</b>.</li>
+          <li>Copia il token, incollalo in <b>Token personale</b> e premi <b>Salva e verifica</b>.</li>
         </ol>
         <p class="nota">Non mandare mai il token a nessuno e non scriverlo in chat o nei file: chi lo ha può modificare i tuoi repository. Se pensi che sia finito in mani sbagliate, eliminalo da <a href="https://github.com/settings/tokens" target="_blank" rel="noopener">github.com/settings/tokens</a>.</p>
       </details>
@@ -905,20 +886,6 @@ pip install --upgrade buildozer "cython==0.29.33" setuptools</pre></li>
       <button id="btn-token-togli" type="button" class="pericolo">Dimentica il token</button>
     </div>
     <div id="esito-token" aria-live="polite"></div>
-    <details>
-      <summary>Come creare il token</summary>
-      <ol>
-        <li>GitHub → Impostazioni → Sviluppatore → Token di accesso personali → <b>Fine-grained tokens</b> → Genera.</li>
-        <li>Repository: «Only select repositories» e scegli quelli che pubblichi.</li>
-        <li>Permessi: <b>Contents → Read and write</b>. Aggiungi <b>Workflows</b> solo se vuoi modificare i workflow, <b>Pages</b> per attivare il sito.</li>
-        <li>Per <b>creare o eliminare</b> repository serve un token classico con <code>repo</code> e <code>delete_repo</code>.</li>
-        <li>Imposta una scadenza breve e incolla il token qui.</li>
-        <li><b>Per creare APK</b> (voce 📱 del menu) servono anche <b>Workflows</b> e <b>Actions</b> in «Read and write»
-          e, per far creare i repository, <b>Administration</b>. Più semplice: un token classico con <code>repo</code> e <code>workflow</code>,
-          <a href="https://github.com/settings/tokens/new?scopes=repo,workflow&amp;description=Pubblica" target="_blank" rel="noopener">crealo da qui</a>
-          (le due caselle sono già spuntate; scegli la scadenza, premi «Generate token», copia il codice <code>ghp_…</code> e incollalo sopra).</li>
-      </ol>
-    </details>
   </div>
 
   <div class="card">
@@ -955,7 +922,7 @@ pip install --upgrade buildozer "cython==0.29.33" setuptools</pre></li>
     <label for="cfg-nota">Nota del commit (<code>{data}</code> = data e ora)</label>
     <input id="cfg-nota" type="text" autocomplete="off">
     <label class="chk"><input type="checkbox" id="cfg-chiedinota"> <span>Chiedimi la nota prima di pubblicare</span></label>
-    <label class="chk"><input type="checkbox" id="cfg-rapida"> <span>Pubblica subito dopo l'analisi se non rimuove file (l'anteprima resta visibile; non si applica se chiedi la nota)</span></label>
+    <label class="chk"><input type="checkbox" id="cfg-rapida"> <span>Pubblica subito solo i file singoli, senza rimozioni né nota. ZIP e cartelle richiedono sempre la conferma.</span></label>
     <label for="cfg-soglia">Conferma scritta «ELIMINA» se i file rimossi sono più di</label>
     <input id="cfg-soglia" type="number" min="0" step="1">
   </div>
@@ -981,7 +948,7 @@ pip install --upgrade buildozer "cython==0.29.33" setuptools</pre></li>
       <summary>Installare l'app su Android o Windows</summary>
       <ol>
         <li>Apri la pagina da GitHub Pages (indirizzo che inizia con <code>https://</code>), non come file.</li>
-        <li>Premi <b>📲 Installa</b> in alto. Se il browser non offre la finestra, il pulsante indica il percorso nel suo menu.</li>
+        <li>Premi <b>📲 Installa Pubblica</b> in alto. Se il browser non offre la finestra, il pulsante indica il percorso nel suo menu.</li>
         <li>Su Android: Chrome → ⋮ → «Aggiungi a schermata Home» → «Installa». Su Windows: Edge → ⋯ → «App» → «Installa questo sito come app», poi scegli «Crea collegamento sul desktop»; Chrome offre l'installazione dal proprio menu.</li>
         <li>Su iPhone o iPad: Safari → Condividi → «Aggiungi alla schermata Home».</li>
         <li>L'app si apre anche senza rete; per pubblicare serve comunque internet.</li>
@@ -1179,6 +1146,7 @@ const CFG_DEF = {
   soglia: 20,                  // oltre questi file rimossi serve scrivere ELIMINA
   nuoviVis: 'pubblica',        // pubblica | privata
   nuoviPages: false,
+  escludiExe: false,           // nasconde nel menu i repository dedicati alle build Windows
   ricordaToken: true,          // localStorage (true) o sessionStorage (false)
   gitignore: true,             // rispetta il .gitignore nella radice del progetto
   protetti: 'CNAME, .nojekyll' // mai rimossi da uno ZIP completo
@@ -1189,6 +1157,12 @@ function pulisciCfg(c) {
   o.repo = (Array.isArray(o.repo) ? o.repo : []).map((r) => ({ id: normRepo(r && r.id), nome: String((r && r.nome) || '').slice(0, 60) })).filter((r) => r.id);
   o.repo = o.repo.filter((r, i) => o.repo.findIndex((x) => x.id === r.id) === i);
   if (!o.repo.some((r) => r.id === o.attivo)) o.attivo = o.repo[0] ? o.repo[0].id : '';
+  o.escludiExe = o.escludiExe === true;
+  if (o.escludiExe) {
+    const disponibili = o.repo.filter((r) => !/-exe$/i.test(r.id.split('/')[1]));
+    if (!disponibili.length) o.escludiExe = false;
+    else if (!disponibili.some((r) => r.id === o.attivo)) o.attivo = disponibili[0].id;
+  }
   if (!['conserva', 'includi'].includes(o.workflow)) o.workflow = 'conserva';
   if (!['usa', 'chiedi'].includes(o.cartellaEsterna)) o.cartellaEsterna = 'usa';
   if (!['pubblica', 'privata'].includes(o.nuoviVis)) o.nuoviVis = 'pubblica';
@@ -1439,6 +1413,35 @@ function regoleGitignore(testo) {
   return regole;
 }
 
+/* Una corrispondenza del nome non prova la proprietà del progetto. Un repository dichiarato conta anche il proprietario. */
+function destinazioneSorgente(src, repo) {
+  const normalizza = (s) => s.toLowerCase().replace(/[\s._-]+/g, '-').replace(/^-+|-+$/g, '');
+  const nomeRepo = normalizza(repo.split('/')[1]);
+  const nomi = [src.nomeOrigine, src.cartellaProgetto].filter(Boolean).map((s) => s.trim().replace(/\.zip$/i, ''));
+  const indizi = nomi.map((s) => {
+    const base = normalizza(s);
+    if (base === nomeRepo) return true;
+    const senzaVersione = normalizza(s.replace(/[\s._-]+(?:v\d+(?:\.\d+)+(?:[\s._-].*)?|\d+(?:\.\d+)+)$/i, ''));
+    if (!senzaVersione || /^(app|dist|build|src|main|master|root|site|sito|progetto|project|backup|download|files|patch|release|archivio|docs|www)$/.test(senzaVersione)) return null;
+    return senzaVersione === nomeRepo;
+  }).filter((x) => x !== null);
+  const dichiarato = src.repoDichiarato;
+  if (dichiarato && dichiarato.toLowerCase() !== repo.toLowerCase()) return 'dichiarato-diverso';
+  if (indizi.includes(false)) return 'nome-diverso';
+  if (dichiarato || indizi.includes(true)) return 'compatibile';
+  return src.tipoOrigine === 'file' ? 'file' : 'incerto';
+}
+function richiedeConfermaDestinazione(esito) {
+  return esito !== 'compatibile' && esito !== 'file';
+}
+function invioRapidoConsentito(src, esito) {
+  return src.tipoOrigine === 'file' && !src.java && !richiedeConfermaDestinazione(esito);
+}
+function confermaDestinazioneValida(src, repo, attivo, perRepo, testo) {
+  if (repo.toLowerCase() !== attivo.toLowerCase() || repo.toLowerCase() !== perRepo.toLowerCase()) return false;
+  return !richiedeConfermaDestinazione(destinazioneSorgente(src, repo)) || testo.trim().toLowerCase() === repo.toLowerCase();
+}
+
 async function sorgenteDa(files) {
   if (!(window.crypto && crypto.subtle)) throw new Error('Il browser blocca le funzioni di controllo dei file perché la pagina è aperta in modo non sicuro: aprila da un indirizzo https:// (es. GitHub Pages) oppure come file salvato in Chrome.');
   const lista = [...files];
@@ -1452,17 +1455,18 @@ async function sorgenteDa(files) {
     return null;
   }
   $('#sel-zip-box').hidden = true;
-  let voci, nome, completo, ignorati = 0;
+  let voci, nome, completo, nomeOrigine = '', ignorati = 0;
   const stat = { saltati: 0 }, note = [];
   if (zips.length) {
     const z = zips.length === 1 ? zips[0] : S.zipsScelti[+$('#sel-zip').value];
     if (!z) throw new Error('Scegli quale ZIP pubblicare.');
-    voci = await leggiZip(z, false, stat); nome = z.name; completo = true;
+    voci = await leggiZip(z, false, stat); nome = nomeOrigine = z.name; completo = true;
     ignorati = lista.length - zips.length; // file non ZIP scelti insieme allo ZIP
   } else {
     // una cartella scelta col selettore ha il suo nome in testa ai percorsi: lo toglie radice()
     voci = await leggiLoose(lista, stat);
-    nome = daCartella ? 'cartella «' + lista[0].webkitRelativePath.split('/')[0] + '»' : (lista.length === 1 ? lista[0].name : lista.length + ' file');
+    nomeOrigine = daCartella ? lista.find((f) => f.webkitRelativePath).webkitRelativePath.split('/')[0] : '';
+    nome = daCartella ? 'cartella «' + nomeOrigine + '»' : (lista.length === 1 ? lista[0].name : lista.length + ' file');
     completo = false;
   }
   if (S.daCartella && !daCartella) note.push('Questo browser non permette di scegliere una cartella intera: ho usato i file selezionati.');
@@ -1502,8 +1506,16 @@ async function sorgenteDa(files) {
       || !mappa.has(java + '/src/main/AndroidManifest.xml'))) {
     throw new Error('Pacchetto Java incompleto: controlla lo ZIP e che .gitignore non escluda i file Gradle o il manifest.');
   }
+  let repoDichiarato = '';
+  const versione = mappa.get('versione.json');
+  if (versione && versione.dati.length <= 64000) {
+    try { repoDichiarato = normRepo(JSON.parse(testoUtf8(versione.dati)).repository) || ''; } catch { /* metadati facoltativi */ }
+  }
   return {
-    nome, modalita, files: mappa, completo: modalita === 'zip', ignorati, note, java,
+    nome, nomeOrigine, tipoOrigine: zips.length ? 'zip' : daCartella || S.daCartella ? 'cartella' : 'file',
+    cartellaProgetto: zips.length && !rad.dubbia ? rad.cartella : '',
+    repoDichiarato,
+    modalita, files: mappa, completo: modalita === 'zip', ignorati, note, java,
     saltati: stat.saltati, regole, ignoratiGit,
     cartella: rad.cartella, // cartella esterna tolta dai percorsi ('' = nessuna)
     notaCartella: !daCartella && !!rad.cartella, // per una cartella scelta il nome in testa è atteso: nessuna nota
@@ -1566,9 +1578,17 @@ async function attivaPages(repo, ramo) {
 async function caricaRepo(repo) {
   if (!TOKEN) throw new Error('Serve il token: inseriscilo in Impostazioni → Accesso.');
   const { dati: info } = await gh(`/repos/${repo}`);
+  verificaIdentitaRepo(repo, info);
   if (!info.permissions || !info.permissions.push) throw new Error(`Il token può leggere ${repo} ma non scriverci: serve il permesso Contents → Read and write.`);
-  try { return { repo, ...(await leggiRamo(repo, info.default_branch)) }; }
+  try { return { repo, id: info.id, ...(await leggiRamo(repo, info.default_branch)) }; }
   catch (e) { if (e.status === 404 || e.status === 409) throw new Error('Il repository è vuoto: creane il primo commit (ad esempio con «Crea un repository», che aggiunge il README) e riprova.'); throw e; }
+}
+function verificaIdentitaRepo(repo, info, ctx) {
+  if (!info || String(info.full_name || '').toLowerCase() !== repo.toLowerCase()
+      || !Number.isSafeInteger(info.id) || !info.default_branch
+      || (ctx && (info.id !== ctx.id || info.default_branch !== ctx.ramo))) {
+    throw new Error('GitHub non conferma la destinazione prevista. Scegli di nuovo il progetto e i file.');
+  }
 }
 const verNum = (t) => String(t).split('.').map(Number);
 function piuVecchia(a, b) { // true se a < b (uguali → false)
@@ -1663,6 +1683,8 @@ function occupato(si) {
   document.body.classList.toggle('occupato', si); // il CSS rende non cliccabili pulsanti e menu a tendina
   document.body.setAttribute('aria-busy', si ? 'true' : 'false');
   $('#sel-attivo').disabled = si || !CFG.repo.length;
+  $('#escludi-exe').disabled = si || !CFG.repo.length;
+  $('#in-destinazione').disabled = si;
   $('#btn-aggiorna').disabled = si; // non si ricarica la pagina mentre GitHub sta lavorando
 }
 /* Riporta la schermata «Pubblica» allo stato iniziale. */
@@ -1670,6 +1692,7 @@ function azzeraPubblica() {
   S.src = null; S.ctx = null; S.calc = null; S.perRepo = ''; S.versioneNuova = null; S.cambiate = '';
   S.attesa++; // ferma l'eventuale controllo del sito ancora in corso
   $('#card-anteprima').hidden = true; $('#sel-zip-box').hidden = true; $('#box-elimina').hidden = true;
+  $('#box-destinazione').hidden = true; $('#in-destinazione').value = ''; pulisci('#verifica-destinazione');
   $('#in-elimina').value = ''; $('#btn-pubblica').disabled = true;
   pulisci('#esito-analisi'); pulisci('#esito-pubblica');
   $('#in-file').value = ''; $('#in-cartella').value = '';
@@ -1702,7 +1725,7 @@ async function analizza({ rapidaPermessa = true } = {}) {
     await verificaVersione(calc.blob);
     S.calc = calc;
     mostra();
-    rapido = !src.java && rapidaPermessa && CFG.rapida && !CFG.chiediNota
+    rapido = invioRapidoConsentito(src, destinazioneSorgente(src, S.ctx.repo)) && rapidaPermessa && CFG.rapida && !CFG.chiediNota
       && calc.eliminati.length === 0 && calc.aggiunti.length + calc.modificati.length > 0;
   } catch (e) {
     S.calc = null;
@@ -1714,7 +1737,14 @@ async function analizza({ rapidaPermessa = true } = {}) {
       $('#esito-analisi').append(b);
     }
   } finally { occupato(false); }
-  if (rapido) await pubblica();
+  aggiornaPulsantePubblica();
+  if (rapido) await pubblica(true);
+}
+function aggiornaPulsantePubblica() {
+  const c = S.calc, ctx = S.ctx;
+  $('#btn-pubblica').disabled = S.occupato || !c || !ctx
+    || !(c.aggiunti.length + c.modificati.length + c.eliminati.length)
+    || !confermaDestinazioneValida(S.src, ctx.repo, CFG.attivo, S.perRepo, $('#in-destinazione').value);
 }
 function mostra() {
   const c = S.calc;
@@ -1733,6 +1763,18 @@ function mostra() {
   else if (c.wfDiversi) note.push(CFG.workflow === 'includi' ? 'Workflow: modifiche incluse (da impostazioni).' : 'Workflow: quelli già pubblicati restano invariati (da impostazioni).');
   if (S.src.ignorati) note.push(`${S.src.ignorati} file scelti insieme allo ZIP sono stati ignorati.`);
   $('#riassunto').innerHTML = `<p style="margin:0"><b>${esc(S.src.nome)}</b> → <b>${esc(S.ctx.repo)}</b> (${esc(S.ctx.ramo)})</p><p class="nota">${esc(note.join(' '))}</p>`;
+  const esito = destinazioneSorgente(S.src, S.ctx.repo);
+  const verifica = '#verifica-destinazione';
+  pulisci(verifica);
+  if (esito === 'compatibile') msg(verifica, 'inf', 'Il progetto sembra compatibile. Controlla il repository qui sopra.');
+  else if (esito === 'dichiarato-diverso') msg(verifica, 'avv', 'Repository dichiarato nei file: ' + S.src.repoDichiarato);
+  else if (esito === 'nome-diverso') msg(verifica, 'avv', 'Il nome dello ZIP o della cartella non coincide con il repository.');
+  else if (esito === 'incerto') msg(verifica, 'avv', 'Non riesco a riconoscere il progetto dai file.');
+  const richiede = tot > 0 && richiedeConfermaDestinazione(esito);
+  $('#box-destinazione').hidden = !richiede;
+  $('#in-destinazione').value = '';
+  $('#in-destinazione').placeholder = richiede ? S.ctx.repo : '';
+  if (richiede) msg(verifica, 'inf', 'Se la destinazione non è quella giusta, torna al menu e cambia progetto.');
   $('#conta').innerHTML = `<span class="a">${c.aggiunti.length} nuovi</span><span class="m">${c.modificati.length} modificati</span><span class="e">${c.eliminati.length} rimossi</span>`;
   const righe = [...c.aggiunti.map((p) => ['a', p]), ...c.modificati.map((p) => ['m', p]), ...c.eliminati.map((p) => ['e', p])];
   $('#elenco').replaceChildren(...righe.slice(0, 60).map(([k, p]) => Object.assign(document.createElement('li'), { className: k, textContent: p })));
@@ -1745,7 +1787,7 @@ function mostra() {
     msg('#esito-pubblica', 'inf', 'Nessuna differenza da pubblicare.');
     if (S.src.java) mostraEsitoJava('#esito-pubblica', S.ctx.repo, false);
   }
-  $('#btn-pubblica').disabled = !tot;
+  aggiornaPulsantePubblica();
   $('#box-nota').hidden = !CFG.chiediNota;
   if (CFG.chiediNota) $('#nota').value = testoNota();
 }
@@ -1768,10 +1810,16 @@ async function inParallelo(compiti, n, perOgni) {
   await Promise.all(Array.from({ length: Math.min(n, compiti.length) }, lavora));
   if (errore) throw errore;
 }
-async function pubblica() {
+async function pubblica(automatica = false) {
   if (S.occupato || !S.calc || !S.src || !S.ctx) return;
   if (!TOKEN) { pulisci('#esito-pubblica'); return msg('#esito-pubblica', 'err', '✗ Manca il token: inseriscilo in Impostazioni → Accesso.'); }
   const c = S.calc, src = S.src, ctx = S.ctx, repo = ctx.repo; // copie locali: lo stato non cambia a metà
+  if (!(c.aggiunti.length + c.modificati.length + c.eliminati.length)) return;
+  if (automatica && !invioRapidoConsentito(src, destinazioneSorgente(src, repo))) return;
+  if (!confermaDestinazioneValida(src, repo, CFG.attivo, S.perRepo, $('#in-destinazione').value)) {
+    pulisci('#esito-pubblica');
+    return msg('#esito-pubblica', 'err', 'Destinazione non confermata: controlla il repository nell’anteprima.');
+  }
   if (src.java && c.modificati.includes(WF_JAVA) && !confirm('Sostituire il workflow Build Java APK in ' + repo + '? Gli altri workflow resteranno invariati.')) return;
   if (c.eliminati.length > CFG.soglia && $('#in-elimina').value.trim() !== 'ELIMINA') {
     pulisci('#esito-pubblica'); return msg('#esito-pubblica', 'err', 'Per autorizzare le eliminazioni scrivi ELIMINA nel campo qui sopra.');
@@ -1784,6 +1832,8 @@ async function pubblica() {
   const ferma = $('#btn-interrompi'); ferma.hidden = false; ferma.disabled = false;
   let rianalizza = false;
   try {
+    const { dati: info } = await gh(`/repos/${repo}`, { segnale });
+    verificaIdentitaRepo(repo, info, ctx);
     // Se qualcuno ha pubblicato nel frattempo, meglio rianalizzare che sovrascrivere.
     const ora = (await gh(`/repos/${repo}/git/ref/heads/${rifRamo(ctx.ramo)}`, { segnale })).dati.object.sha;
     if (ora !== ctx.head) { rianalizza = true; throw new Error('GitHub è cambiato dopo l\'analisi.'); }
@@ -1811,6 +1861,7 @@ async function pubblica() {
     for (const p of c.eliminati) voci.push({ path: p, mode: c.blob.get(p).mode, type: 'blob', sha: null });
     const nota = (CFG.chiediNota && $('#nota').value.trim()) || testoNota();
     const commit = { sha: await scriviCommit(repo, ctx, voci, nota, { segnale, avanza: () => { barra.value++; }, primaDelRamo: () => { ferma.hidden = true; } }) };
+    invalidaSito(repo);
     barra.value = totale;
     msg('#esito-pubblica', 'ok', '✓ Pubblicazione completata: ' + commit.sha.slice(0, 7));
     if (src.java) mostraEsitoJava('#esito-pubblica', repo, true);
@@ -1820,17 +1871,15 @@ async function pubblica() {
     }
     // Lavoro concluso: l'esito resta visibile, ma non si può ripubblicare la stessa analisi.
     S.src = null; S.calc = null; S.ctx = null; S.perRepo = '';
-    $('#box-elimina').hidden = true; $('#box-nota').hidden = true;
+    $('#box-elimina').hidden = true; $('#box-nota').hidden = true; $('#box-destinazione').hidden = true;
   } catch (e) {
     if (e.interrotta) {
       msg('#esito-pubblica', 'inf', 'Invio interrotto: su GitHub non è cambiato nulla. Puoi pubblicare di nuovo quando vuoi.');
-      $('#btn-pubblica').disabled = false;
     } else if (!rianalizza) {
       const aiuto = src.java && [403, 404, 422].includes(e.status) ? ' Per inviare il workflow verifica i permessi Contents e Workflows (scrittura) e le regole del ramo.' : '';
       msg('#esito-pubblica', 'err', '✗ ' + e.message + aiuto + (e.status === 422 ? ' Riprova: riseleziona i file per rianalizzare.' : ''));
-      $('#btn-pubblica').disabled = false;
     }
-  } finally { barra.hidden = true; ferma.hidden = true; S.ferma = null; occupato(false); }
+  } finally { barra.hidden = true; ferma.hidden = true; S.ferma = null; occupato(false); aggiornaPulsantePubblica(); }
   if (rianalizza) {
     // Rifà il confronto con lo stato nuovo di GitHub; non pubblica da solo.
     await analizza({ rapidaPermessa: false });
@@ -1881,29 +1930,29 @@ function bottoneApri(testo, url, primario) {
   statoApri(a, secondiMancanti()); // subito nello stato giusto, anche prima di entrare nella pagina
   return a;
 }
-/* Pulsanti per aprire repository e sito e per scaricare lo ZIP.
+/* Pulsanti per aprire repository, scaricare lo ZIP e copiare il link del sito.
    sha = commit appena pubblicato: se c'è un sito Pages, ne segue l'aggiornamento. */
-async function pannelloApri(repo, ramo, sha) {
+async function pannelloApri(repo, ramo, sha, mostraRepository = true) {
   const box = document.createElement('div'); box.className = 'apri';
   let sito = null;
   try { sito = await leggiPages(repo); } catch { /* token senza permesso: niente pulsante del sito */ }
   if (!ramo) { try { ramo = (await gh(`/repos/${repo}`)).dati.default_branch; } catch { /* resta vuoto */ } }
   const urlRepo = `https://github.com/${repo}`, urlSito = sito && sito.html_url;
   const riga = document.createElement('div'); riga.className = 'riga';
-  riga.append(bottoneApri('🌐 Apri repository', urlRepo, true));
-  if (urlSito) riga.append(bottoneApri('🗺️ Apri il sito', urlSito));
+  if (mostraRepository) riga.append(bottoneApri('🌐 Apri repository', urlRepo, true));
   if (ramo) riga.append(Object.assign(document.createElement('a'), { className: 'btn', target: '_blank', rel: 'noopener', href: `${urlRepo}/archive/refs/heads/${rifRamo(ramo)}.zip`, textContent: '⬇️ Scarica ZIP' }));
   const cp = Object.assign(document.createElement('button'), { type: 'button', textContent: '📋 Copia il link' });
   cp.addEventListener('click', async () => { cp.textContent = (await copia(urlSito || urlRepo)) ? 'Copiato ✓' : 'Copia a mano il link'; });
   riga.append(cp);
   box.append(riga);
+  if (!mostraRepository && !ramo) box.append(Object.assign(document.createElement('p'), { className: 'nota', textContent: 'ZIP non disponibile: verifica l’accesso al repository.' }));
   const nota = document.createElement('p'); nota.className = 'nota';
   nota.textContent = (Date.now() < prontoAlle
     ? `I pulsanti «Apri» si attivano tra ${ATTESA_APRI} secondi: è il tempo che serve ai server di GitHub per mostrare la nuova versione. `
     : '') + 'Se vedi ancora la versione precedente, attendi qualche istante e ricarica la pagina.'
     + (urlSito ? ' Il sito può richiedere fino a 2–3 minuti.' : ' Nessun sito Pages attivo: per aprire una web app attivalo nelle impostazioni del repository.')
     + ' Per i repository privati il browser deve avere accesso al tuo account GitHub.';
-  box.append(nota);
+  if (mostraRepository) box.append(nota);
   if (urlSito && sha) {
     const stato = document.createElement('div'); stato.className = 'msg inf stato';
     box.append(stato);
@@ -2065,20 +2114,41 @@ $('#inst-copia').addEventListener('click', async () => {
    Legge GitHub Pages del progetto attivo e prepara il link alla pagina online,
    da cui Chrome può installare l'app (⋮ → «Installa app»). Se Pages è spento, lo attiva. */
 const SITI = new Map();          // repository → { stato: 'attivo' | 'assente' | 'errore', url, file, msg }
+const SITI_IN_CORSO = new Map();
+function invalidaSito(repo) {
+  for (const mappa of [SITI, SITI_IN_CORSO]) repo ? mappa.delete(repo) : mappa.clear();
+}
+const TTL_SITO = 60_000;
 let sitoRichiesto = '';
-async function infoSito(repo, forza) {
-  if (!forza && SITI.has(repo)) return SITI.get(repo);
+function infoSito(repo, forza) {
+  const cached = SITI.get(repo);
+  if (!forza && cached && cached.scade > Date.now()) return Promise.resolve(cached);
+  if (!forza && SITI_IN_CORSO.has(repo)) return SITI_IN_CORSO.get(repo);
+  const token = TOKEN;
+  const richiesta = leggiInfoSito(repo).then((info) => {
+    if (SITI_IN_CORSO.get(repo) === richiesta && TOKEN === token) {
+      SITI.set(repo, { ...info, scade: Date.now() + (info.stato === 'errore' ? 5000 : TTL_SITO) });
+    }
+    return info;
+  }).finally(() => { if (SITI_IN_CORSO.get(repo) === richiesta) SITI_IN_CORSO.delete(repo); });
+  SITI_IN_CORSO.set(repo, richiesta);
+  return richiesta;
+}
+async function leggiInfoSito(repo) {
   let info;
   try {
     const { dati: pg } = await gh(`/repos/${repo}/pages`, { ripeti: false });
     let file = '';
-    try {   // se manca index.html apro il primo file .html della cartella del sito
+    try {   // il workflow può pubblicare file generati, diversi da quelli nel repository
       const cartella = cartellaPages(pg);
-      const { dati: el } = await gh(`/repos/${repo}/contents/${cartella}`, { ripeti: false });
+      const ramo = pg.source?.branch;
+      const { dati: el } = ramo && pg.build_type !== 'workflow'
+        ? await gh(`/repos/${repo}/contents/${cartella}?ref=${encodeURIComponent(ramo)}`, { ripeti: false }) : { dati: [] };
       const html = (Array.isArray(el) ? el : []).filter((x) => x.type === 'file' && /\.html?$/i.test(x.name)).map((x) => x.name).sort();
-      if (html.length && !html.some((n) => /^index\.html?$/i.test(n))) file = html[0];
+      if (html.length && !html.includes('index.html')) file = html.find((n) => /^index\.html?$/i.test(n)) || html[0];
     } catch { /* elenco non leggibile: apro la radice del sito */ }
-    info = { stato: 'attivo', url: String(pg.html_url).replace(/\/?$/, '/') + encodeURI(file), file, workflow: pg.build_type === 'workflow', pwa: null };
+    if (!sitoHttps(pg.html_url)) throw new Error('URL GitHub Pages non valido.');
+    info = { stato: 'attivo', url: String(pg.html_url).replace(/\/?$/, '/') + encodeURIComponent(file), file, workflow: pg.build_type === 'workflow', pwa: null };
     try {   // la pagina del repository dichiara un manifest? (lo leggo da GitHub, non dal sito: vale anche con dominio proprio)
       const ramo = (pg.source && pg.source.branch) || '', cart = cartellaPages(pg) ? cartellaPages(pg) + '/' : '';
       const pag = ramo && !info.workflow ? await leggiFileRepo(repo, cart + (file || 'index.html'), ramo) : null;
@@ -2109,34 +2179,21 @@ async function infoSito(repo, forza) {
     info = e.status === 404 ? { stato: 'assente' }
       : { stato: 'errore', msg: e.message, url: `https://${prop.toLowerCase()}.github.io/${nome}/` };
   }
-  SITI.set(repo, info);
   return info;
 }
 function applicaSito(info) {
-  const a = $('#voce-sito'), nota = $('#voce-sito-nota'), notaPwa = $('#voce-pwa-nota'), et = a.querySelector('.etichetta');
-  const linkInstallazione = $('#installa-repo-link');
-  if (info && info.stato === 'attivo' && sitoHttps(info.url)) {
-    linkInstallazione.href = info.url; linkInstallazione.hidden = false;
-  } else {
-    linkInstallazione.removeAttribute('href'); linkInstallazione.hidden = true;
-  }
+  const a = $('#voce-sito'), nota = $('#voce-sito-nota'), et = a.querySelector('.etichetta');
   if (info && info.url && info.stato !== 'assente') {
     // dopo una pubblicazione aggiungo ?agg=… così il browser non mostra la copia vecchia (GitHub la tiene 10 minuti)
     a.dataset.url = info.url + (prontoAlle ? `?agg=${prontoAlle}` : '');
     nota.textContent = info.stato === 'attivo'
-      ? `…${info.url.replace(/^https:\/\/[^/]+/, '')} · ` + (info.pwa === false ? 'non ancora installabile: usa «Rendi il sito installabile»' : 'poi in Chrome ⋮ → «Installa app»')
+      ? '…' + info.url.replace(/^https:\/\/[^/]+/, '')
       : `Non riesco a verificare il sito (${info.msg}): provo l'indirizzo standard`;
     aggiornaApri();
-    notaPwa.textContent = info.stato !== 'attivo' || info.workflow || info.pwa === null
-      ? 'Controlla installabilità e configurazione PWA'
-      : info.pwa === false
-        ? 'Sito non ancora installabile: tocca per vedere cosa manca e sistemarlo'
-        : 'Il sito risulta installabile: controlla o ripara';
   } else {
     delete a.dataset.url; a.removeAttribute('href'); a.removeAttribute('aria-disabled');
     et.textContent = a.dataset.testo;
-    notaPwa.textContent = info ? 'Prima attiva il sito; il controllo ti guiderà' : 'Controlla e aggiunge ciò che serve a Chrome per «Installa app»';
-    nota.textContent = info ? 'Sito non attivo: tocca per attivarlo (GitHub Pages, gratis)' : '';
+    nota.textContent = info ? 'Sito non attivo: tocca per attivarlo' : 'Vedi il progetto online';
   }
 }
 function sitoHttps(url) {
@@ -2162,10 +2219,11 @@ async function aggiornaSito(forza) {
   }
   sitoRichiesto = repo;
   if (!repo || !TOKEN) { applicaSito(null); $('#voce-sito-nota').textContent = 'Serve un progetto attivo e il token'; return; }
-  if (!forza && SITI.has(repo)) { applicaSito(SITI.get(repo)); return; }
+  if (!forza && SITI.get(repo)?.scade > Date.now()) { applicaSito(SITI.get(repo)); return; }
   applicaSito(null); $('#voce-sito-nota').textContent = 'Controllo se il sito è attivo…';
-  const info = await infoSito(repo, forza);
-  if (sitoRichiesto === repo) applicaSito(info);
+  const token = TOKEN;
+  await infoSito(repo, forza);
+  if (CFG.attivo === repo && sitoRichiesto === repo && TOKEN === token && !SITI_IN_CORSO.has(repo) && SITI.has(repo)) applicaSito(SITI.get(repo));
 }
 /* La richiesta diretta per un'altra PWA è disponibile solo nei browser con Web Install API.
    Negli altri il gesto dell'utente apre il sito del progetto: il browser deve mostrare la propria conferma. */
@@ -2176,12 +2234,16 @@ $('#voce-installa-repo').addEventListener('click', async () => {
   if (!repo) { stato.textContent = 'Scegli prima un progetto attivo nel menu principale.'; return; }
   if (!TOKEN) { stato.textContent = 'Inserisci prima il token in Impostazioni → Accesso per verificare GitHub Pages.'; return; }
   const info = SITI.get(repo);
-  if (!info) { stato.textContent = 'Sto controllando il sito: attendi un istante e ripremi Installa.'; aggiornaSito(true); return; }
+  if (!info || info.scade <= Date.now()) {
+    stato.textContent = 'Controllo il sito. Riprova tra un istante.';
+    aggiornaSito(false);
+    return;
+  }
   if (info.stato !== 'attivo' || !sitoHttps(info.url)) {
     stato.textContent = info.stato === 'assente' ? 'Il sito non è attivo: usa «Apri il sito» per attivare GitHub Pages.' : 'Non riesco a verificare il sito: controlla la connessione e riprova.';
     return;
   }
-  if (info.pwa === false) { stato.textContent = 'Il sito non dichiara una PWA: usa prima «Rendi il sito installabile».'; return; }
+  if (info.pwa === false) { stato.textContent = 'Il sito non dichiara una PWA: usa prima «Controlla e ripara».'; return; }
   if (typeof navigator.install === 'function' && info.manifest) {
     // Chiamata immediata nel click: l'API richiede l'attivazione esplicita dell'utente.
     try {
@@ -2192,27 +2254,27 @@ $('#voce-installa-repo').addEventListener('click', async () => {
       const opzioni = { manifest: info.manifest };
       if (info.manifestId) opzioni.manifestId = info.manifestId;
       await navigator.install(opzioni);
-      stato.textContent = 'Installazione confermata (oppure app già presente). Trovi l’icona tra le app; su Windows puoi aggiungere il collegamento al desktop dalle opzioni del browser.';
+      stato.textContent = 'Installazione confermata (oppure app già presente). Trovi l’icona tra le app. Aprila una volta con rete, poi prova senza rete: dipende dal progetto. Su Windows il collegamento desktop si aggiunge dalle opzioni del browser.';
     } catch (e) {
       stato.textContent = e.name === 'AbortError'
-        ? 'Installazione annullata. Puoi riprovare o aprire il sito qui sotto.'
-        : e.name === 'DataError' ? 'Manifest o identità PWA non validi: usa «Rendi il sito installabile» o apri il sito qui sotto.'
-          : e.name === 'NotAllowedError' || e.name === 'SecurityError' ? 'Il browser non consente questa richiesta: apri il sito qui sotto e installalo dal suo menu.'
-            : 'Il browser non può installare direttamente questa PWA. Apri il sito qui sotto e installala dal suo menu.';
+        ? 'Installazione annullata. Riprova o usa «Apri il sito (HTML)» per installare dal menu del browser.'
+        : e.name === 'DataError' ? 'Manifest o identità PWA non validi: usa «Controlla e ripara», poi riprova.'
+          : e.name === 'NotAllowedError' || e.name === 'SecurityError' ? 'Il browser non consente questa richiesta: usa «Apri il sito (HTML)» e installa dal suo menu.'
+            : 'Il browser non può installare direttamente questa PWA. Usa «Apri il sito (HTML)» e installala dal suo menu.';
     } finally {
       INSTALLA_REPO.occupato = false;
       $('#voce-installa-repo').removeAttribute('aria-disabled');
     }
     return;
   }
-  // Aprire la scheda prima di ogni await evita il blocco dei popup nei browser mobili.
+  // Aprire la scheda subito nel gesto dell'utente evita il blocco dei popup nei browser mobili.
   window.open(info.url, '_blank', 'noopener');
   stato.textContent = /Android/i.test(navigator.userAgent)
-    ? 'Nel sito appena aperto in Chrome: ⋮ → Aggiungi a schermata Home → Installa. Se si apre nel browser interno di ChatGPT, scegli «Apri in Chrome». Conferma la richiesta.'
+    ? 'Nel sito appena aperto in Chrome: ⋮ → Aggiungi a schermata Home → Installa. Se si apre nel browser interno di ChatGPT, scegli «Apri in Chrome». Conferma la richiesta. Se non si apre nulla, usa «Apri il sito (HTML)».'
     : /iPad|iPhone|iPod/i.test(navigator.userAgent)
-      ? 'Nel sito appena aperto: Safari → Condividi → Aggiungi alla schermata Home.'
-      : 'Nel sito appena aperto: Edge → ⋯ → App → Installa questo sito come app; poi scegli Crea collegamento sul desktop. Conferma nel browser.';
-  if (info.pwa === null) stato.textContent += ' Se non compare Installa, usa «Rendi il sito installabile» per controllare i file PWA.';
+      ? 'Nel sito appena aperto: Safari → Condividi → Aggiungi alla schermata Home. Se non si apre nulla, usa «Apri il sito (HTML)».'
+      : 'Nel sito appena aperto: Edge → ⋯ → App → Installa questo sito come app; poi scegli Crea collegamento sul desktop. Conferma nel browser. Se non si apre nulla, usa «Apri il sito (HTML)».';
+  if (info.pwa === null) stato.textContent += ' Se non compare Installa, usa «Controlla e ripara» per verificare i file PWA.';
 });
 $('#voce-sito').addEventListener('click', async (e) => {
   const a = e.currentTarget;
@@ -2222,13 +2284,15 @@ $('#voce-sito').addEventListener('click', async (e) => {
   const repo = CFG.attivo; if (!repo || !TOKEN) { vai('config'); return; }
   const nota = $('#voce-sito-nota');
   nota.textContent = 'Controllo…';
+  const token = TOKEN;
   const info = await infoSito(repo, true);               // magari l'hai attivato su github.com nel frattempo
+  if (CFG.attivo !== repo || TOKEN !== token || S.occupato) return;
   if (info.stato !== 'assente') { applicaSito(info); nota.textContent += ' · tocca di nuovo per aprirlo'; return; }
   applicaSito(info);
   if (!confirm(`Il sito di ${repo} non è attivo.\n\nAttivo GitHub Pages sul ramo principale? Il sito sarà online dopo 1–2 minuti all'indirizzo …github.io/${repo.split('/')[1]}/`)) return;
   try {
     await attivaPages(repo, (await gh(`/repos/${repo}`)).dati.default_branch);
-    SITI.delete(repo);
+    invalidaSito(repo);
     avviaContoApri();                                    // i pulsanti «Apri» aspettano che GitHub lo pubblichi
     await aggiornaSito(true);
     nota.textContent = '✓ Sito attivato: sarà pronto tra 1–2 minuti · ' + nota.textContent;
@@ -2312,28 +2376,20 @@ function iconaDaManifest(testo, manifest, blob) {
 }
 async function leggiFileRepo(repo, percorso, ramo) {
   try {
-    const { dati } = await gh(`/repos/${repo}/contents/${encodeURI(percorso)}?ref=${encodeURIComponent(ramo)}`, { ripeti: false });
+    const { dati } = await gh(`/repos/${repo}/contents/${percorso.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(ramo)}`, { ripeti: false });
     if (Array.isArray(dati)) return null;
     let b64 = dati.content;
     if (!b64) b64 = (await gh(`/repos/${repo}/git/blobs/${dati.sha}`)).dati.content;
     return { sha: dati.sha, testo: testoUtf8(daBase64(b64)) };
   } catch (e) { if (e.status === 404) return null; throw e; }
 }
-/* Stesso motore di «Controlla e ripara»: controlla, mostra cosa manca e aggiunge tutto in un unico commit. */
-$('#voce-pwa').addEventListener('click', () => {
-  if (S.occupato) return;
-  if (!CFG.attivo || !TOKEN) { vai('config'); return; }
-  vai('diagnosi'); controllaRepository();
-});
-
 /* ---------- 🩺 Controlla e ripara repository ---------- */
 const DIAG = { rapporto: null, occupato: false };
 const ONLINE = { repo: '', url: '' };
 function azzeraCollaudo() {
   ONLINE.repo = ''; ONLINE.url = '';
   pulisci('#online-esito');
-  for (const id of ['online-apri', 'online-kit', 'online-istr']) $('#' + id).hidden = true;
-  $('#online-apri').removeAttribute('href');
+  for (const id of ['online-kit', 'online-istr']) $('#' + id).hidden = true;
 }
 function indirizzoCollaudo(v) {
   try {
@@ -2376,29 +2432,22 @@ async function leggiHttpSito(url) {
     return { nonVerificabile: true };
   } finally { clearTimeout(timer); }
 }
-async function collaudaOnline() {
+async function collaudaOnline(rapporto) {
   if (S.occupato) return;
   azzeraCollaudo();
   const out = '#online-esito';
   occupato(true);
   try {
-    const repo = repoScelto();
+    const { repo, pages: pg, ctx } = rapporto;
     ONLINE.repo = repo;
-    const pg = await leggiPages(repo);
-    if (!pg) throw new Error('GitHub Pages non attivo o non leggibile con questo accesso.');
+    if (!pg) { msg(out, 'avv', 'Sito online non verificabile: GitHub Pages non è attivo o non è accessibile.'); return; }
     const url = indirizzoCollaudo(pg.html_url);
     if (!url) throw new Error('GitHub Pages non ha restituito un URL HTTPS valido.');
     ONLINE.url = url.href;
-    $('#online-apri').href = url.href;
-    for (const id of ['online-apri', 'online-kit', 'online-istr']) $('#' + id).hidden = false;
+    for (const id of ['online-kit', 'online-istr']) $('#' + id).hidden = false;
     msg(out, 'inf', 'Sito: ' + url.href);
     const esiti = await Promise.allSettled([
-      (async () => {
-        const ramo = pg.source?.branch || (await gh('/repos/' + repo, { ripeti: false })).dati.default_branch;
-        if (!ramo) return {};
-        const { dati } = await gh('/repos/' + repo + '/git/ref/heads/' + rifRamo(ramo), { ripeti: false });
-        return { ramo, sha: dati?.object?.sha };
-      })(),
+      { ramo: ctx.ramo, sha: ctx.head },
       distribuzioneOnline(repo, pg.build_type === 'workflow'),
       leggiHttpSito(url.href)
     ]);
@@ -2465,7 +2514,6 @@ async function scaricaCollaudo() {
   } catch (e) { msg('#online-esito', 'err', e.message); }
   finally { b.disabled = false; }
 }
-$('#online-controlla').addEventListener('click', collaudaOnline);
 $('#online-kit').addEventListener('click', scaricaCollaudo);
 const diagRiga = (tipo, testo) => ({ tipo, testo });
 function mostraDiagnosi(r) {
@@ -2622,14 +2670,15 @@ async function controllaRepository() {
       if (sw && !blob.has(sw) && !workflow) {
         files.set(sw, new TextEncoder().encode(SW_SITO));
         correzioni.push('Creare ' + sw + '.'); righe.push(diagRiga('avv', 'Service worker mancante.'));
-      } else if (sw) righe.push(diagRiga('ok', 'Service worker presente.'));
+      } else if (sw) righe.push(diagRiga(blob.has(sw) ? 'ok' : 'avv', blob.has(sw) ? 'Service worker presente.' : 'Service worker non trovato nei sorgenti. Il workflow potrebbe generarlo.'));
     }
 
     if (workflow && correzioni.length) correzioni.length = 0;
     if (!puoScrivere) righe.push(diagRiga('avv', 'Il token non può applicare correzioni: serve Contents → Read and write.'));
     if (!correzioni.length) righe.push(diagRiga('inf', 'Nessuna correzione automatica sicura da applicare.'));
-    const rapporto = { repo, info, ctx, pagesSpento, workflow, radice, righe, correzioni, files, puoScrivere };
+    const rapporto = { repo, info, ctx, pages, pagesSpento, workflow, radice, righe, correzioni, files, puoScrivere };
     DIAG.rapporto = rapporto; pulisci('#diag-esito'); mostraDiagnosi(rapporto);
+    return rapporto;
   } catch (e) { pulisci('#diag-esito'); msg('#diag-esito', 'err', '✗ Controllo non riuscito: ' + e.message); }
   finally { DIAG.occupato = false; occupato(false); }
 }
@@ -2652,13 +2701,13 @@ async function riparaRepository() {
       await scriviCommit(r.repo, r.ctx, file.map((f) => ({ path: f.path, mode: '100644', type: 'blob', sha: sha.get(f.path) })), 'Controllo e riparazione automatica (Pubblica)');
     }
     if (r.pagesSpento) await attivaPages(r.repo, r.info.default_branch);
-    SITI.delete(r.repo); DIAG.rapporto = null;
+    invalidaSito(r.repo); DIAG.rapporto = null;
     pulisci('#diag-esito'); msg('#diag-esito', 'ok', '✓ Correzioni applicate. Ricontrollo il repository…');
   } catch (e) {
     pulisci('#diag-esito');
     if (e.rifai) {
       DIAG.occupato = false; occupato(false);
-      await controllaRepository(); // lista rifatta con lo stato attuale; se non serve più nulla, sparisce il pulsante
+      await controllaTutto();
       msg('#diag-esito', 'inf', 'Il repository era cambiato dopo il primo controllo (di solito perché una riparazione era già stata applicata): ho rifatto il controllo, la lista qui sotto è aggiornata.');
       return;
     }
@@ -2666,11 +2715,17 @@ async function riparaRepository() {
     DIAG.occupato = false; occupato(false); return;
   }
   DIAG.occupato = false; occupato(false);
-  await controllaRepository();
+  await controllaTutto();
   // il ricontrollo svuota i messaggi: così resta scritto che la riparazione è andata a buon fine
   if (!$('#diag-esito').textContent.trim()) msg('#diag-esito', 'ok', '✓ Correzioni applicate al repository. GitHub aggiorna il sito tra 1–3 minuti: se la lista qui sotto mostra ancora un avviso, ricontrolla dopo qualche minuto.');
 }
-$('#diag-controlla').addEventListener('click', controllaRepository);
+async function controllaTutto() {
+  if (DIAG.occupato || S.occupato) return;
+  azzeraCollaudo();
+  const rapporto = await controllaRepository();
+  if (rapporto && rapporto.repo === CFG.attivo) await collaudaOnline(rapporto);
+}
+$('#diag-controlla').addEventListener('click', controllaTutto);
 $('#diag-ripara').addEventListener('click', riparaRepository);
 
 /* ---------- 🔑 Chiedi il token giusto a GitHub ---------- */
@@ -2707,10 +2762,10 @@ $('#tk-controlla').addEventListener('click', async () => {
 });
 
 /* ---------- viste e menu ---------- */
-const VISTE = ['menu', 'g-compila', 'g-sito', 'g-repo', 'pubblica', 'link', 'diagnosi', 'installa', 'crea', 'svuota', 'elimina', 'config', 'apk', 'exe', 'java'];
+const VISTE = ['menu', 'g-compila', 'g-utility', 'pubblica', 'link', 'diagnosi', 'installa', 'crea', 'svuota', 'elimina', 'config', 'apk', 'exe', 'java', 'log'];
 // Da quale sottomenu si arriva a ogni schermata: il pulsante in alto riporta lì.
-const PADRE = { apk: 'g-compila', exe: 'g-compila', java: 'g-compila', log: 'g-compila', diagnosi: 'g-sito', link: 'g-sito', crea: 'g-repo', svuota: 'g-repo', elimina: 'g-repo', installa: 'g-repo' };
-const NOME_VISTA = { menu: 'Menu', 'g-compila': 'Compila', 'g-sito': 'Sito', 'g-repo': 'Repository' };
+const PADRE = { apk: 'g-compila', exe: 'g-compila', java: 'g-compila', log: 'g-compila', diagnosi: 'g-utility', link: 'g-utility', crea: 'g-utility', svuota: 'g-utility', elimina: 'g-utility', installa: 'g-utility' };
+const NOME_VISTA = { menu: 'Menu', 'g-compila': 'Compila', 'g-utility': 'Utility' };
 let VISTA_ORA = 'menu';
 function vai(nome) {
   if (S.occupato) return;
@@ -2737,8 +2792,21 @@ function aggiornaTutto() {
     DIAG.rapporto = null; $('#diag-ripara').hidden = true; pulisci('#diag-esito'); $('#diag-lista').replaceChildren();
   }
   const sel = $('#sel-attivo');
-  sel.replaceChildren(...CFG.repo.map((r) => new Option(r.nome ? `${r.nome} — ${r.id}` : r.id, r.id)));
-  sel.value = CFG.attivo; sel.disabled = !CFG.repo.length || S.occupato;
+  $('#escludi-exe').checked = CFG.escludiExe;
+  const visibili = CFG.escludiExe ? CFG.repo.filter((r) => !/-exe$/i.test(r.id.split('/')[1])) : CFG.repo;
+  // Il menu mostra il solo nome breve; il valore resta proprietario/nome per operare sul repository corretto.
+  const frequenze = new Map();
+  for (const r of visibili) {
+    const nome = r.id.split('/')[1];
+    frequenze.set(nome.toLowerCase(), (frequenze.get(nome.toLowerCase()) || 0) + 1);
+  }
+  sel.replaceChildren(...visibili.map((r) => {
+    const nome = r.id.split('/')[1];
+    const opzione = new Option(frequenze.get(nome.toLowerCase()) > 1 ? r.id : nome, r.id);
+    opzione.title = r.id;
+    return opzione;
+  }));
+  sel.value = CFG.attivo; sel.disabled = !visibili.length || S.occupato;
   document.querySelectorAll('.nome-attivo').forEach((e) => { e.textContent = CFG.attivo ? nomeRepoCfg(CFG.attivo) : '(nessuno)'; });
   $('#elimina-atteso').textContent = 'ELIMINA ' + (CFG.attivo || '…');
   $('#voce-apri').dataset.url = 'https://github.com/' + (CFG.attivo || encodeURIComponent(CFG.utente));
@@ -2758,10 +2826,20 @@ $('#file-riconosci').addEventListener('change', (e) => {
 $('#btn-menu').addEventListener('click', () => vai(PADRE[VISTA_ORA] || 'menu'));
 $('#btn-config').addEventListener('click', () => vai('config'));
 $('#sel-attivo').addEventListener('change', () => { if (S.occupato) return; CFG.attivo = $('#sel-attivo').value; salvaCfg(); aggiornaTutto(); });
+$('#escludi-exe').addEventListener('change', () => {
+  if (S.occupato) return;
+  const richiesto = $('#escludi-exe').checked;
+  CFG.escludiExe = richiesto;
+  CFG = pulisciCfg(CFG); salvaCfg(); aggiornaTutto();
+  if (richiesto && !CFG.escludiExe) msg('#avviso-menu', 'avv', 'Nessun altro repository disponibile: il filtro EXE non è stato attivato.');
+});
 
 async function mostraLink() {
   pulisci('#esito-link');
-  try { $('#esito-link').append(await pannelloApri(repoScelto(), '')); } catch (e) { msg('#esito-link', 'err', '✗ ' + e.message); }
+  try {
+    const repo = repoScelto(), pannello = await pannelloApri(repo, '', undefined, false);
+    if (VISTA_ORA === 'link' && CFG.attivo === repo) $('#esito-link').replaceChildren(pannello);
+  } catch (e) { msg('#esito-link', 'err', '✗ ' + e.message); }
 }
 /* Regole cambiate dopo l'analisi: rifà solo il necessario, senza pubblicare da sola.
    mostra = ridisegna l'anteprima, analizza = rifà il confronto, rileggi = rilegge anche i file scelti. */
@@ -2809,8 +2887,17 @@ $('#sel-zip').addEventListener('change', () => { if ($('#sel-zip').value !== '')
 const zona = $('#zona');
 ['dragenter', 'dragover'].forEach((ev) => zona.addEventListener(ev, (e) => { e.preventDefault(); zona.classList.add('sopra'); }));
 ['dragleave', 'drop'].forEach((ev) => zona.addEventListener(ev, (e) => { e.preventDefault(); zona.classList.remove('sopra'); }));
-zona.addEventListener('drop', (e) => { if (S.occupato) return; S.ultimi = [...e.dataTransfer.files]; S.daCartella = false; $('#sel-zip-box').hidden = true; nuoviFile(S.ultimi); });
-$('#btn-pubblica').addEventListener('click', pubblica);
+zona.addEventListener('drop', (e) => {
+  if (S.occupato) return;
+  if ([...e.dataTransfer.items].some((item) => item.webkitGetAsEntry?.()?.isDirectory)) {
+    azzeraPubblica();
+    msg('#esito-analisi', 'avv', 'Per caricare una cartella usa «Scegli una cartella…».');
+    return;
+  }
+  S.ultimi = [...e.dataTransfer.files]; S.daCartella = false; $('#sel-zip-box').hidden = true; nuoviFile(S.ultimi);
+});
+$('#in-destinazione').addEventListener('input', aggiornaPulsantePubblica);
+$('#btn-pubblica').addEventListener('click', () => pubblica());
 $('#btn-interrompi').addEventListener('click', () => {
   if (!S.ferma) return;
   S.ferma.abort(); $('#btn-interrompi').disabled = true;
@@ -2889,12 +2976,12 @@ $('#btn-token-salva').addEventListener('click', async () => {
   if (nuovo) TOKEN = nuovo;
   $('#token').value = '';
   if (!memorizzaToken()) msg('#esito-token', 'avv', 'Questo browser non permette di ricordare il token: dovrai reinserirlo alla prossima apertura.');
-  SITI.clear(); await verificaToken(); rendiConfig(); aggiornaTutto(); caricaMiei();
+  invalidaSito(); await verificaToken(); rendiConfig(); aggiornaTutto(); caricaMiei();
   if (window.creaApk) window.creaApk.tokenCambiato();
 });
 $('#btn-token-togli').addEventListener('click', () => {
   TOKEN = ''; mem.togli('localStorage', 'pubblica-token'); mem.togli('sessionStorage', 'pubblica-token');
-  $('#token').value = ''; pulisci('#esito-token'); msg('#esito-token', 'inf', 'Token dimenticato.'); SITI.clear(); rendiConfig(); aggiornaTutto();
+  $('#token').value = ''; pulisci('#esito-token'); msg('#esito-token', 'inf', 'Token dimenticato.'); invalidaSito(); rendiConfig(); aggiornaTutto();
   if (window.creaApk) window.creaApk.tokenCambiato();
 });
 $('#btn-esporta').addEventListener('click', () => {
@@ -2922,7 +3009,7 @@ $('#btn-reset').addEventListener('click', () => {
 /* ---------- app installabile (PWA): installa, aggiorna, numero di versione ----------
    Funziona solo se la pagina è aperta da https:// (es. GitHub Pages) con sw.js e
    manifest.webmanifest accanto. Aperta come file resta una pagina normale. */
-const VERSIONE = self.VERSIONE || '3.21.0'; // fallback anche senza versione.js nell'EXE
+const VERSIONE = self.VERSIONE || '3.21.9'; // fallback anche senza versione.js nell'EXE
 document.querySelectorAll('.num-versione').forEach((e) => { e.textContent = VERSIONE; });
 // reg = registrazione del service worker, nuovo = versione scaricata in attesa, richiesta = invito a installare
 const PWA = { reg: null, nuovo: null, richiesta: null, aggiornando: false };
@@ -3070,7 +3157,7 @@ function chiediNotifiche() {
 async function notificaFine(titolo, testo) {
   try {
     if (!document.hidden || !('Notification' in window) || Notification.permission !== 'granted') return;
-    const op = { body: testo, icon: 'icone/icona-192.png', badge: 'icone/icona-192.png', tag: 'pubblica-compilazione', renotify: true };
+    const op = { body: testo, icon: 'icone/icona-pubblica-v2-192.png', badge: 'icone/icona-pubblica-v2-192.png', tag: 'pubblica-compilazione', renotify: true };
     const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
     if (reg) await reg.showNotification(titolo, op); else new Notification(titolo, op);
   } catch { /* le notifiche sono un di più */ }
