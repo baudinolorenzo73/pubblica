@@ -153,6 +153,11 @@ Le richieste a GitHub non passano mai dalla cache: Pubblica vede sempre lo stato
 
 ## Novità
 
+### 3.21.11
+
+- In «Compila → APK da Java Android», «Scarica APK Java (ZIP)» trova l'artifact della build riuscita per l'ultimo commit del repository attivo e apre direttamente il download con un solo tocco. Non serve cercarlo nella pagina GitHub Actions.
+- Serve essere collegati a GitHub nel browser con accesso al repository. Se il download non parte, appare un link per riprovare. Se la build è in corso, fallita o l'artifact è scaduto, Pubblica mostra lo stato e non scarica un APK precedente. Lo ZIP contiene l'APK debug: non installa nulla in silenzio.
+
 ### 3.21.10
 
 - In «Compila → APK da Java Android», «Usa progetto selezionato nel menu» legge il repository attivo senza richiedere uno ZIP locale. Esclude file generati, chiavi e impostazioni locali; verifica che sia un progetto Android Studio.

@@ -172,7 +172,7 @@ assert.ok(html.includes("const VERSIONE = self.VERSIONE || '" + versione + "'"))
 assert.ok(fs.readFileSync(path.join(base, 'versione.js'), 'utf8').includes("self.VERSIONE = '" + versione + "'"));
 async function provaJavaCorrente() {
   const repo = 'lollo/android', sha = 'a'.repeat(40), runId = 42;
-  const handlers = {}, fields = new Map(), calls = [];
+  const handlers = {}, fields = new Map(), calls = [], navigazioni = [];
   const node = id => {
     if (!fields.has(id)) fields.set(id, { value: id === 'java-modulo' ? 'app' : '', disabled: false,
       style: {}, files: [], addEventListener: (event, fn) => { handlers[id + ':' + event] = fn; },
@@ -193,6 +193,7 @@ async function provaJavaCorrente() {
     ['app/src/main/AndroidManifest.xml', '<manifest/>']
   ];
   const sim = { WF_JAVA: '.github/workflows/build-java-apk.yml', WRAPPER_JAVA: [], JSZip: ZipMock,
+    window: { location: { assign: url => navigazioni.push(url) } },
     document: { getElementById: node, createElement: tag => ({ tagName: tag }) },
     repoScelto: () => repo, rifRamo: x => x, segreto: () => false, verificaVoce: () => {},
     verificaIdentitaRepo: (r, info) => { assert.equal(info.full_name, r); },
@@ -218,8 +219,9 @@ async function provaJavaCorrente() {
   assert.match(node('java-esito').textContent, /Progetto caricato: lollo\/android\.zip/);
   assert.equal(node('java-pubblica').disabled, false);
   await handlers['java-trova-apk:click']();
-  assert.match(node('java-apk-esito').textContent, /APK pronto/);
-  assert.equal(node('java-apk-esito').children[0].href, 'https://github.com/lollo/android/actions/runs/42');
+  assert.match(node('java-apk-esito').textContent, /Avvio il download/);
+  assert.equal(node('java-apk-esito').children[0].href, 'https://github.com/lollo/android/actions/runs/42/artifacts/7');
+  assert.deepEqual(navigazioni, ['https://github.com/lollo/android/actions/runs/42/artifacts/7']);
   assert.equal(calls.filter(x => x.includes('/git/blobs/')).length, files.length);
   assert.equal(sim.scegliRunJava([
     { id: 55, path: sim.WF_JAVA, head_sha: sha, head_branch: 'main', created_at: '2026-01-03', conclusion: 'failure' },

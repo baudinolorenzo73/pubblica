@@ -43,4 +43,4 @@ The app stores a token in your browser when you choose to save it. Other apps se
 
 Contributions and bug reports are welcome through GitHub Issues. For attribution and third-party code notices, see [THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md). Do not assume a separate open-source license for this project unless a `LICENSE` file is added by its owner.
 
-In **Build → Android Java APK**, you can load the selected GitHub repository or an Android Studio ZIP. **Find built APK** checks the latest Java workflow run for the repository's current commit and opens its run page; download `java-android-debug-apk` under Artifacts and extract the APK from that ZIP. Private repositories require GitHub Actions read access.
+In **Build → Android Java APK**, you can load the selected GitHub repository or an Android Studio ZIP. **Download Java APK (ZIP)** checks the latest Java workflow run for the repository's current commit and starts the ZIP download directly. Sign in to GitHub in the browser, then extract the APK from the ZIP. Private repositories require GitHub Actions read access.

@@ -353,9 +353,9 @@ footer::before{content:"";display:block;height:1px;max-width:860px;margin:0 auto
     <label class="campo" for="java-modulo">Modulo Android da compilare
       <input id="java-modulo" value="app" placeholder="app" autocapitalize="off" spellcheck="false"></label>
     <div class="riga"><button type="button" class="primario" id="java-pubblica" disabled>Prepara e apri anteprima</button><button type="button" id="java-prepara" disabled>Scarica ZIP preparato</button></div>
-    <div class="riga"><button type="button" id="java-trova-apk">Trova APK compilato</button></div>
+    <div class="riga"><button type="button" id="java-trova-apk">Scarica APK Java (ZIP)</button></div>
     <div id="java-apk-esito" aria-live="polite"></div>
-    <p class="nota">Il repository attivo è anche la destinazione. Controlla l’anteprima: solo «Pubblica ora» invia i file. «Trova APK compilato» apre la compilazione dello stesso commit: scarica <b>java-android-debug-apk</b> dagli Artifacts (è uno ZIP che contiene l’APK). Serve accesso GitHub al repository.</p>
+    <p class="nota">Il repository attivo è anche la destinazione. Controlla l’anteprima: solo «Pubblica ora» invia i file. «Scarica APK Java» trova l’APK dell’ultimo commit e avvia il download dello ZIP che lo contiene. Devi avere accesso a GitHub nel browser; non installa l’app automaticamente.</p>
     <p class="nota">Per l'aggiornamento dell'app sul dispositivo servirà una firma coerente; le build debug di GitHub non sono adatte a distribuire aggiornamenti permanenti.</p>
   </div>
 </section>
@@ -1890,7 +1890,7 @@ async function pubblica(automatica = false) {
 }
 function mostraEsitoJava(out, repo, inviato) {
   msg(out, 'inf', (inviato ? 'GitHub Actions avvia la compilazione dal commit appena inviato. ' : 'Per ricompilare, usa «Run workflow» su GitHub. ')
-    + 'In Compila → APK da Java Android premi «Trova APK compilato». Si apre l’esecuzione: sotto Artifacts scarica java-android-debug-apk e apri lo ZIP per ottenere l’APK.');
+    + 'In Compila → APK da Java Android premi «Scarica APK Java (ZIP)» per ottenere l’APK della versione corrente.');
   $(out).append(Object.assign(document.createElement('a'), { className: 'btn', target: '_blank', rel: 'noopener',
     href: `https://github.com/${repo}/actions/workflows/build-java-apk.yml`, textContent: 'Apri compilazioni Java su GitHub' }));
 }
@@ -3011,7 +3011,7 @@ $('#btn-reset').addEventListener('click', () => {
 /* ---------- app installabile (PWA): installa, aggiorna, numero di versione ----------
    Funziona solo se la pagina è aperta da https:// (es. GitHub Pages) con sw.js e
    manifest.webmanifest accanto. Aperta come file resta una pagina normale. */
-const VERSIONE = self.VERSIONE || '3.21.10'; // fallback anche senza versione.js nell'EXE
+const VERSIONE = self.VERSIONE || '3.21.11'; // fallback anche senza versione.js nell'EXE
 document.querySelectorAll('.num-versione').forEach((e) => { e.textContent = VERSIONE; });
 // reg = registrazione del service worker, nuovo = versione scaricata in attesa, richiesta = invito a installare
 const PWA = { reg: null, nuovo: null, richiesta: null, aggiornando: false };
@@ -7026,10 +7026,18 @@ function scegliArtifactJava(artifacts, runId) {
         const { dati: esitoArtefatti } = await gh(`/repos/${repo}/actions/runs/${run.id}/artifacts?per_page=100`, { ripeti: false });
         if (id !== ricerca || repo !== repoScelto()) return;
         const artifact = scegliArtifactJava(esitoArtefatti.artifacts, run.id);
-        box.textContent = artifact ? 'APK pronto. Nella pagina della compilazione, premi «java-android-debug-apk» sotto Artifacts: scarichi uno ZIP con l’APK. ' : 'Compilazione riuscita, ma l’APK non è disponibile (artifact scaduto o mancante). ';
+        if (artifact) {
+          const url = `https://github.com/${repo}/actions/runs/${run.id}/artifacts/${artifact.id}`;
+          box.textContent = 'Avvio il download dello ZIP con l’APK. Se non parte, usa il link qui sotto e verifica di essere connesso a GitHub nel browser. ';
+          box.append(Object.assign(document.createElement('a'), { className: 'btn', target: '_blank', rel: 'noopener',
+            href: url, textContent: 'Riprova il download APK' }));
+          window.location.assign(url);
+          return;
+        }
+        box.textContent = 'Compilazione riuscita, ma l’APK non è disponibile (artifact scaduto o mancante). ';
       }
       box.append(Object.assign(document.createElement('a'), { className: 'btn', target: '_blank', rel: 'noopener',
-        href: `https://github.com/${repo}/actions/runs/${run.id}`, textContent: 'Apri compilazione e scarica APK' }));
+        href: `https://github.com/${repo}/actions/runs/${run.id}`, textContent: 'Apri dettagli compilazione' }));
     } catch (err) { if (id === ricerca) box.textContent = 'Impossibile controllare l’APK: ' + err.message; }
     finally { if (id === ricerca) btn.disabled = false; }
   });
