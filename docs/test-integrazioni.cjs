@@ -170,6 +170,63 @@ assert.match(html, /pannelloApri\(repo, '', undefined, false\)/);
 }
 assert.ok(html.includes("const VERSIONE = self.VERSIONE || '" + versione + "'"));
 assert.ok(fs.readFileSync(path.join(base, 'versione.js'), 'utf8').includes("self.VERSIONE = '" + versione + "'"));
+async function provaJavaCorrente() {
+  const repo = 'lollo/android', sha = 'a'.repeat(40), runId = 42;
+  const handlers = {}, fields = new Map(), calls = [];
+  const node = id => {
+    if (!fields.has(id)) fields.set(id, { value: id === 'java-modulo' ? 'app' : '', disabled: false,
+      style: {}, files: [], addEventListener: (event, fn) => { handlers[id + ':' + event] = fn; },
+      replaceChildren() { this.children = []; this.textContent = ''; },
+      append(child) { (this.children ||= []).push(child); } });
+    return fields.get(id);
+  };
+  class ZipMock {
+    constructor() { this.files = {}; }
+    file(p, bytes) {
+      if (bytes) this.files[p] = { dir: false, async: async () => bytes };
+      return this.files[p];
+    }
+  }
+  const files = [
+    ['settings.gradle', 'include(":app")'],
+    ['app/build.gradle', 'plugins { id "com.android.application" }'],
+    ['app/src/main/AndroidManifest.xml', '<manifest/>']
+  ];
+  const sim = { WF_JAVA: '.github/workflows/build-java-apk.yml', WRAPPER_JAVA: [], JSZip: ZipMock,
+    document: { getElementById: node, createElement: tag => ({ tagName: tag }) },
+    repoScelto: () => repo, rifRamo: x => x, segreto: () => false, verificaVoce: () => {},
+    verificaIdentitaRepo: (r, info) => { assert.equal(info.full_name, r); },
+    daBase64: x => Buffer.from(x, 'base64'),
+    gh: async url => {
+      calls.push(url);
+      if (url === '/repos/' + repo) return { dati: { id: 1, full_name: repo, default_branch: 'main' } };
+      if (url.includes('/git/ref/heads/')) return { dati: { object: { sha } } };
+      if (url.includes('/actions/runs?')) return { dati: { workflow_runs: [
+        { id: 41, path: '.github/workflows/build-java-apk.yml', head_sha: 'b'.repeat(40), head_branch: 'main', status: 'completed', conclusion: 'success', created_at: '2026-01-02' },
+        { id: runId, path: '.github/workflows/build-java-apk.yml', head_sha: sha, head_branch: 'main', status: 'completed', conclusion: 'success', created_at: '2026-01-01' }
+      ] } };
+      if (url.endsWith('/actions/runs/' + runId + '/artifacts?per_page=100')) return { dati: { artifacts: [
+        { id: 7, name: 'java-android-debug-apk', expired: false, workflow_run: { id: runId } }
+      ] } };
+      if (url.includes('/git/blobs/')) return { dati: { encoding: 'base64', content: files.find((_, i) => url.endsWith('/' + (i + 1)))?.[1] && Buffer.from(files[+url.slice(-1) - 1][1]).toString('base64') } };
+      throw Error(url);
+    },
+    leggiRamo: async () => ({ tree: files.map(([path], i) => ({ path, sha: String(i + 1), type: 'blob', size: 50, mode: '100644' })) })
+  };
+  vm.runInNewContext(part('function scegliRunJava(', '\n</script>'), sim);
+  await handlers['java-carica-repo:click']();
+  assert.match(node('java-esito').textContent, /Progetto caricato: lollo\/android\.zip/);
+  assert.equal(node('java-pubblica').disabled, false);
+  await handlers['java-trova-apk:click']();
+  assert.match(node('java-apk-esito').textContent, /APK pronto/);
+  assert.equal(node('java-apk-esito').children[0].href, 'https://github.com/lollo/android/actions/runs/42');
+  assert.equal(calls.filter(x => x.includes('/git/blobs/')).length, files.length);
+  assert.equal(sim.scegliRunJava([
+    { id: 55, path: sim.WF_JAVA, head_sha: sha, head_branch: 'main', created_at: '2026-01-03', conclusion: 'failure' },
+    { id: 54, path: sim.WF_JAVA, head_sha: sha, head_branch: 'main', created_at: '2026-01-02', conclusion: 'success' }
+  ], sha, 'main').id, 55);
+  assert.equal(sim.scegliArtifactJava([{ id: 7, name: 'java-android-debug-apk', workflow_run: { id: 41 } }], 42), null);
+}
 {
   const options = [];
   const menu = { replaceChildren: (...items) => options.push(...items) };
@@ -294,6 +351,7 @@ async function provaHttp() {
 (async () => {
   provaAnteprima();
   await provaDestinazione();
+  await provaJavaCorrente();
   await provaDiagnosi();
   await provaPagine();
   await provaCachePwa();

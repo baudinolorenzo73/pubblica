@@ -347,13 +347,15 @@ footer::before{content:"";display:block;height:1px;max-width:860px;margin:0 auto
 <section id="v-java" class="vista" hidden>
   <div class="card">
     <h2>☕ APK da Java Android</h2>
-    <p class="nota">Carica uno ZIP completo di un progetto Android Studio scritto in Java (o Kotlin). Pubblica aggiunge un workflow dedicato a Gradle senza eliminare i file esistenti. La compilazione parte su GitHub dopo la pubblicazione.</p>
-    <div class="riga"><button type="button" class="primario" id="java-scegli">Seleziona progetto ZIP</button><input type="file" id="java-file" accept=".zip,application/zip" hidden></div>
+    <p class="nota">Carica il repository attivo o uno ZIP di Android Studio (Java/Kotlin). La compilazione parte su GitHub dopo la pubblicazione.</p>
+    <div class="riga"><button type="button" class="primario" id="java-carica-repo">Usa progetto selezionato nel menu</button><button type="button" id="java-scegli">Seleziona progetto ZIP</button><input type="file" id="java-file" accept=".zip,application/zip" hidden></div>
     <div id="java-esito" aria-live="polite" style="margin-top:12px"></div>
     <label class="campo" for="java-modulo">Modulo Android da compilare
       <input id="java-modulo" value="app" placeholder="app" autocapitalize="off" spellcheck="false"></label>
     <div class="riga"><button type="button" class="primario" id="java-pubblica" disabled>Prepara e apri anteprima</button><button type="button" id="java-prepara" disabled>Scarica ZIP preparato</button></div>
-    <p class="nota">Seleziona nel menu il repository Android di destinazione. L’anteprima include solo il workflow Java necessario, anche se hai scelto di conservare i workflow. Non rimuove file o altri workflow. Solo «Pubblica ora» invia il progetto: GitHub Actions compila l’APK debug e lo mette in <b>Build Java APK → Artifacts</b>.</p>
+    <div class="riga"><button type="button" id="java-trova-apk">Trova APK compilato</button></div>
+    <div id="java-apk-esito" aria-live="polite"></div>
+    <p class="nota">Il repository attivo è anche la destinazione. Controlla l’anteprima: solo «Pubblica ora» invia i file. «Trova APK compilato» apre la compilazione dello stesso commit: scarica <b>java-android-debug-apk</b> dagli Artifacts (è uno ZIP che contiene l’APK). Serve accesso GitHub al repository.</p>
     <p class="nota">Per l'aggiornamento dell'app sul dispositivo servirà una firma coerente; le build debug di GitHub non sono adatte a distribuire aggiornamenti permanenti.</p>
   </div>
 </section>
@@ -1888,7 +1890,7 @@ async function pubblica(automatica = false) {
 }
 function mostraEsitoJava(out, repo, inviato) {
   msg(out, 'inf', (inviato ? 'GitHub Actions avvia la compilazione dal commit appena inviato. ' : 'Per ricompilare, usa «Run workflow» su GitHub. ')
-    + 'Apri l’esecuzione: se è riuscita, sotto Artifacts scarica java-android-debug-apk e apri lo ZIP per ottenere l’APK.');
+    + 'In Compila → APK da Java Android premi «Trova APK compilato». Si apre l’esecuzione: sotto Artifacts scarica java-android-debug-apk e apri lo ZIP per ottenere l’APK.');
   $(out).append(Object.assign(document.createElement('a'), { className: 'btn', target: '_blank', rel: 'noopener',
     href: `https://github.com/${repo}/actions/workflows/build-java-apk.yml`, textContent: 'Apri compilazioni Java su GitHub' }));
 }
@@ -3009,7 +3011,7 @@ $('#btn-reset').addEventListener('click', () => {
 /* ---------- app installabile (PWA): installa, aggiorna, numero di versione ----------
    Funziona solo se la pagina è aperta da https:// (es. GitHub Pages) con sw.js e
    manifest.webmanifest accanto. Aperta come file resta una pagina normale. */
-const VERSIONE = self.VERSIONE || '3.21.9'; // fallback anche senza versione.js nell'EXE
+const VERSIONE = self.VERSIONE || '3.21.10'; // fallback anche senza versione.js nell'EXE
 document.querySelectorAll('.num-versione').forEach((e) => { e.textContent = VERSIONE; });
 // reg = registrazione del service worker, nuovo = versione scaricata in attesa, richiesta = invito a installare
 const PWA = { reg: null, nuovo: null, richiesta: null, aggiornando: false };
@@ -6890,26 +6892,26 @@ jobs:
 `;
 }
 
+function scegliRunJava(runs, sha, ramo) {
+  return (runs || []).filter(r => r.head_sha === sha && r.head_branch === ramo
+    && String(r.path || '').split('@')[0] === WF_JAVA && Number.isSafeInteger(r.id))
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0] || null;
+}
+function scegliArtifactJava(artifacts, runId) {
+  return (artifacts || []).find(a => a.name === 'java-android-debug-apk'
+    && a.workflow_run && a.workflow_run.id === runId && !a.expired && Number.isSafeInteger(a.id)) || null;
+}
 (() => {
   'use strict';
   const q = id => document.getElementById(id);
-  let sorgente = null, lettura = 0;
+  let sorgente = null, lettura = 0, ricerca = 0;
   const pulsanti = (attivi) => { q('java-prepara').disabled = q('java-pubblica').disabled = !attivi; };
   q('java-scegli').addEventListener('click', () => q('java-file').click());
   function esito(t, errore = false) {
     q('java-esito').textContent = t;
     q('java-esito').style.color = errore ? 'var(--ruggine)' : 'var(--ok)';
   }
-  q('java-file').addEventListener('change', async e => {
-    const id = ++lettura;
-    sorgente = null; pulsanti(false); esito('');
-    const f = e.target.files[0];
-    if (!f) return;
-    e.target.value = '';
-    if (!/\.zip$/i.test(f.name) || f.size > 40 * 1024 * 1024) { esito('Scegli uno ZIP Android Studio fino a 40 MB.', true); return; }
-    try {
-      const zip = await JSZip.loadAsync(await f.arrayBuffer(), { checkCRC32: true });
-      if (id !== lettura) return;
+  async function caricaZip(zip, nome, repo, id) {
       const files = Object.keys(zip.files).filter(p => !zip.files[p].dir && !p.startsWith('__MACOSX/') && p.split('/').pop() !== '.DS_Store');
       if (files.some(p => {
         const z = zip.files[p], originale = z.unsafeOriginalName || p;
@@ -6924,10 +6926,51 @@ jobs:
       if (!moduli.length) throw Error('Non trovo un modulo Android con build.gradle e src/main/AndroidManifest.xml.');
       if (!moduli.includes(q('java-modulo').value.trim())) q('java-modulo').value = moduli.includes('app') ? 'app' : moduli[0];
       if (WRAPPER_JAVA.some(p => paths.includes(p)) && !WRAPPER_JAVA.every(p => paths.includes(p))) throw Error('Gradle Wrapper incompleto nello ZIP: includi gradlew, gradle-wrapper.jar e gradle-wrapper.properties.');
-      sorgente = { zip, prefix, paths, moduli, nome: f.name };
+      if (id !== lettura) return;
+      sorgente = { zip, prefix, paths, moduli, nome, repo };
       pulsanti(true);
-      esito('Progetto rilevato: ' + f.name + ' · moduli Android: ' + [...new Set(moduli)].join(', ') + '.');
+      esito('Progetto caricato: ' + nome + ' · moduli Android: ' + [...new Set(moduli)].join(', ') + '.');
+  }
+  q('java-file').addEventListener('change', async e => {
+    const f = e.target.files[0];
+    if (!f) return;
+    e.target.value = '';
+    const id = ++lettura;
+    sorgente = null; pulsanti(false); esito('');
+    if (!/\.zip$/i.test(f.name) || f.size > 40 * 1024 * 1024) { esito('Scegli uno ZIP Android Studio fino a 40 MB.', true); return; }
+    try {
+      const zip = await JSZip.loadAsync(await f.arrayBuffer(), { checkCRC32: true });
+      if (id !== lettura) return;
+      await caricaZip(zip, f.name, null, id);
     } catch (err) { if (id === lettura) esito('Errore: ' + err.message, true); }
+  });
+  q('java-carica-repo').addEventListener('click', async () => {
+    const id = ++lettura, btn = q('java-carica-repo');
+    sorgente = null; pulsanti(false); btn.disabled = true;
+    try {
+      const repo = repoScelto();
+      esito('Leggo ' + repo + '…');
+      const { dati: info } = await gh('/repos/' + repo);
+      verificaIdentitaRepo(repo, info);
+      const ctx = await leggiRamo(repo, info.default_branch);
+      if (id !== lettura) return;
+      const esclusi = /(^|\/)(\.git|\.github|\.gradle|\.idea|node_modules|build|dist|__pycache__)(\/|$)|(^|\/)local\.properties$|\.(?:apk|exe|zip)$/i;
+      const voci = ctx.tree.filter(x => x.type === 'blob' && !esclusi.test(x.path) && !segreto(x.path));
+      if (voci.length > 500 || voci.reduce((n, x) => n + (x.size || 0), 0) > 40 * 1048576)
+        throw Error('Repository troppo grande: usa uno ZIP Android Studio fino a 40 MB.');
+      const zip = new JSZip();
+      for (const x of voci) {
+        if (id !== lettura) return;
+        if (x.mode === '120000') throw Error('Collegamento simbolico non supportato: ' + x.path);
+        verificaVoce(x.path);
+        const { dati: blob } = await gh(`/repos/${repo}/git/blobs/${x.sha}`);
+        if (blob.encoding !== 'base64') throw Error('File non leggibile: ' + x.path);
+        zip.file(x.path, daBase64(blob.content));
+      }
+      if (id !== lettura || repo !== repoScelto()) throw Error('Il progetto selezionato è cambiato: caricalo di nuovo.');
+      await caricaZip(zip, repo + '.zip', repo, id);
+    } catch (err) { if (id === lettura) esito('Non caricato: ' + err.message, true); }
+    finally { btn.disabled = false; }
   });
   async function prepara(inviaAnteprima) {
     if (!sorgente) return;
@@ -6936,7 +6979,8 @@ jobs:
     if (!moduli.includes(modulo)) { esito('Modulo Android non trovato. Usa uno di questi: ' + moduli.join(', '), true); return; }
     pulsanti(false);
     try {
-      const repo = inviaAnteprima ? repoScelto() : '';
+      const repo = repoScelto();
+      if (sorgente.repo && sorgente.repo !== repo) throw Error('Il repository attivo è cambiato: seleziona di nuovo il progetto Java.');
       const dest = new JSZip();
       for (const p of paths) {
         if (p === MARCATORE_JAVA || p === '__patch_only__.txt' || p.startsWith(WF) || /(^|\/)(\.git|\.gradle|\.idea|build|node_modules)(\/|$)|(^|\/)local\.properties$/.test(p)) continue;
@@ -6958,12 +7002,37 @@ jobs:
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob); a.download = nomeZip;
       document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-      esito('ZIP pronto. Caricalo in «Pubblica su GitHub» dalla 3.19.1 in poi, oppure usa «Prepara e apri anteprima».');
+      esito('ZIP pronto. Puoi usarlo in «Pubblica su GitHub» oppure aprire l’anteprima.');
     } catch(err) { if (id === lettura) esito('Impossibile preparare il progetto: ' + err.message, true); }
     finally { if (id === lettura) pulsanti(true); }
   }
   q('java-prepara').addEventListener('click', () => prepara(false));
   q('java-pubblica').addEventListener('click', () => prepara(true));
+  q('java-trova-apk').addEventListener('click', async () => {
+    const id = ++ricerca, btn = q('java-trova-apk'), box = q('java-apk-esito');
+    btn.disabled = true; box.replaceChildren(); box.textContent = 'Cerco la compilazione del progetto attivo…';
+    try {
+      const repo = repoScelto();
+      const { dati: info } = await gh('/repos/' + repo);
+      verificaIdentitaRepo(repo, info);
+      const sha = (await gh(`/repos/${repo}/git/ref/heads/${rifRamo(info.default_branch)}`)).dati.object.sha;
+      const { dati } = await gh(`/repos/${repo}/actions/runs?head_sha=${encodeURIComponent(sha)}&branch=${encodeURIComponent(info.default_branch)}&per_page=30`, { ripeti: false });
+      if (id !== ricerca || repo !== repoScelto()) return;
+      const run = scegliRunJava(dati.workflow_runs, sha, info.default_branch);
+      if (!run) { box.textContent = 'Nessuna compilazione Java per l’ultimo commit. Pubblica il workflow e attendi GitHub Actions.'; return; }
+      if (run.status !== 'completed' || run.conclusion !== 'success') {
+        box.textContent = run.status === 'completed' ? 'Compilazione non riuscita. ' : 'Compilazione ancora in corso. ';
+      } else {
+        const { dati: esitoArtefatti } = await gh(`/repos/${repo}/actions/runs/${run.id}/artifacts?per_page=100`, { ripeti: false });
+        if (id !== ricerca || repo !== repoScelto()) return;
+        const artifact = scegliArtifactJava(esitoArtefatti.artifacts, run.id);
+        box.textContent = artifact ? 'APK pronto. Nella pagina della compilazione, premi «java-android-debug-apk» sotto Artifacts: scarichi uno ZIP con l’APK. ' : 'Compilazione riuscita, ma l’APK non è disponibile (artifact scaduto o mancante). ';
+      }
+      box.append(Object.assign(document.createElement('a'), { className: 'btn', target: '_blank', rel: 'noopener',
+        href: `https://github.com/${repo}/actions/runs/${run.id}`, textContent: 'Apri compilazione e scarica APK' }));
+    } catch (err) { if (id === ricerca) box.textContent = 'Impossibile controllare l’APK: ' + err.message; }
+    finally { if (id === ricerca) btn.disabled = false; }
+  });
 })();
 </script>
 </body>

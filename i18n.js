@@ -76,6 +76,8 @@
     'Modulo Android da compilare': 'Android module to build',
     'Prepara e apri anteprima': 'Prepare and preview',
     'Scarica ZIP preparato': 'Download prepared ZIP',
+    'Trova APK compilato': 'Find built APK',
+    'Apri compilazione e scarica APK': 'Open build and download APK',
     'Carica file .py o .html': 'Upload .py or .html file',
     'Carica progetto ZIP': 'Upload project ZIP',
     'Usa progetto selezionato nel menu': 'Use project selected in menu',

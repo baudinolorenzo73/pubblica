@@ -153,6 +153,12 @@ Le richieste a GitHub non passano mai dalla cache: Pubblica vede sempre lo stato
 
 ## Novità
 
+### 3.21.10
+
+- In «Compila → APK da Java Android», «Usa progetto selezionato nel menu» legge il repository attivo senza richiedere uno ZIP locale. Esclude file generati, chiavi e impostazioni locali; verifica che sia un progetto Android Studio.
+- «Trova APK compilato» controlla l'ultima esecuzione Java relativa al commit corrente. Se è riuscita e l'artifact esiste, apre la pagina esatta della compilazione: sotto Artifacts premi `java-android-debug-apk` e apri lo ZIP per ottenere l'APK. Non mostra build di commit precedenti come se fossero aggiornate.
+- Per leggere le esecuzioni e gli artifact di repository privati, il token deve poter leggere GitHub Actions e il browser deve avere accesso al repository. L'APK debug non sostituisce una build firmata per aggiornamenti distribuiti.
+
 ### 3.21.9
 
 - Prima di pubblicare uno ZIP o una cartella, l’anteprima mostra il repository e il ramo. Pubblica confronta i nomi e, se presente, il campo `repository` (`proprietario/nome`) in `versione.json`. Se la destinazione è dubbia o diversa, richiede il nome completo. ZIP e cartelle non partono mai in automatico.
