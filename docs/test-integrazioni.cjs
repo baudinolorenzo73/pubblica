@@ -350,7 +350,89 @@ async function provaHttp() {
   } finally { server.close(); }
 }
 
+async function provaElimina() {
+  const repo = 'lollo/prova';
+  const sandbox = { URL };
+  vm.runInNewContext(part('function verificaIdentitaRepo(', 'const verNum =') + part('async function eliminaConConferma(', 'async function eliminaRepo()'), sandbox);
+  assert.match(html, /id="elimina-atteso">ELIMINA<\/code>/);
+  for (const scenario of ['ok', 'wrong-word', 'cancel', 'wrong-name', 'no-admin', 'no-scope', 'changed', 'bad-response', 'network']) {
+    let reads = 0, deletes = 0, confirmations = 0;
+    const api = async (p, o) => {
+      assert.equal(p, '/repos/' + repo);
+      if (o?.metodo === 'DELETE') {
+        deletes++; assert.equal(o.ripeti, false);
+        if (scenario === 'network') throw new Error('network');
+        return { r: { status: scenario === 'bad-response' ? 200 : 204 } };
+      }
+      reads++;
+      return { dati: { id: scenario === 'changed' && reads === 2 ? 99 : 12, full_name: scenario === 'wrong-name' ? 'lollo/altro' : repo, default_branch: 'main', permissions: { admin: scenario !== 'no-admin' } }, r: { headers: { get: () => scenario === 'no-scope' ? 'repo, workflow' : 'repo, delete_repo' } } };
+    };
+    const run = () => sandbox.eliminaConConferma(repo, scenario === 'wrong-word' ? 'ELIMINA ' + repo : 'ELIMINA', s => { confirmations++; assert.match(s, /lollo\/prova/); return scenario !== 'cancel'; }, api);
+    if (scenario === 'ok') { assert.equal(await run(), true); assert.equal(reads, 2); }
+    else if (scenario === 'cancel') assert.equal(await run(), false);
+    else await assert.rejects(run());
+    assert.equal(deletes, ['ok', 'bad-response', 'network'].includes(scenario) ? 1 : 0, scenario);
+    assert.equal(confirmations, ['ok', 'cancel', 'changed', 'bad-response', 'network'].includes(scenario) ? 1 : 0, scenario);
+  }
+  const fake = { URL, API: 'https://api.github.com' };
+  vm.runInNewContext(part('async function gh(percorso,', '/* ---------- controlli di sicurezza'), fake);
+  await assert.rejects(() => fake.gh('https://example.com/'), /Indirizzo API/);
+  console.log('OK: eliminazione con ELIMINA, identità, permessi, annullamento, nessun retry e blocco URL esterno.');
+}
+
+async function provaSvuota() {
+  const empty = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+  const blob = 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391';
+  const old = 'a'.repeat(40), initial = 'b'.repeat(40), next = 'c'.repeat(40), markerTree = 'd'.repeat(40);
+  const repo = 'lollo/prova', ctx = { repo, id: 12, ramo: 'main', head: old, treeSha: initial, tree: [{path:'icone/a.png', type:'blob'}] };
+  const sandbox = { rifRamo: s => s, gh: null };
+  vm.createContext(sandbox);
+  vm.runInContext(part('const ALBERO_VUOTO =', '/* Carica i contenuti'), sandbox);
+  vm.runInContext(part('function verificaIdentitaRepo(', 'const verNum'), sandbox);
+  vm.runInContext(part('async function svuotaConCommit(', 'async function svuotaRepo()'), sandbox);
+  vm.runInContext(part('async function scriviCommit(', '/* GitHub Pages del repository'), sandbox);
+  for (const scenario of ['empty', 'fallback', 'cancel', 'denied', 'changed', 'bad-tree', 'verify']) {
+    let head = old, finalTree = initial, patched = 0, tries = 0, confirmed = 0;
+    const marker = [{path:'.gitkeep',type:'blob',sha:blob}];
+    const calls = [];
+    const api = async (p, o = {}) => {
+      assert.ok(p.startsWith('/repos/' + repo)); calls.push([p, o]);
+      if (p.endsWith('/git/trees')) {
+        tries++; assert.equal(o.metodo, 'POST'); assert.equal('base_tree' in o.corpo, false);
+        if (tries === 1) {
+          assert.equal(o.corpo.tree.length, 0);
+          if (['fallback','cancel','denied'].includes(scenario)) throw Object.assign(new Error('Not Found'), { status: scenario === 'denied' ? 403 : 404, dati:{message:'Not Found'} });
+          finalTree = scenario === 'bad-tree' ? initial : empty; return { dati:{sha:finalTree,tree:[]} };
+        }
+        assert.equal(o.corpo.tree[0].path, '.gitkeep'); assert.equal(o.corpo.tree[0].content,'');
+        finalTree = markerTree; return {dati:{sha:markerTree,tree:marker}};
+      }
+      if (p.endsWith('/git/commits')) { assert.equal(o.corpo.parents[0], old); assert.equal(o.corpo.tree, finalTree); return {dati:{sha:next}}; }
+      if (p.endsWith('/git/refs/heads/main')) { assert.equal(o.corpo.force,false); assert.equal(o.corpo.sha,next); patched++; head=next; return {dati:{}}; }
+      if (p.endsWith('/git/ref/heads/main')) return {dati:{object:{sha:scenario==='changed' || (scenario==='verify' && patched) ? 'f'.repeat(40) : head}}};
+      if (p.includes('/git/commits/')) return {dati:{tree:{sha:finalTree}}};
+      if (p.includes('/git/trees/')) { assert.equal(finalTree,markerTree); return {dati:{tree:marker}}; }
+      assert.equal(p, '/repos/'+repo); return {dati:{id:12,full_name:repo,default_branch:'main',permissions:{push:true}}};
+    };
+    const run = () => sandbox.svuotaConCommit(repo,ctx,()=>{confirmed++;return scenario!=='cancel';},api);
+    if (['denied','changed','bad-tree','verify'].includes(scenario)) {
+      await assert.rejects(run()); assert.equal(patched,scenario==='verify'?1:0);
+    } else if (scenario==='cancel') { assert.equal(await run(),null); assert.equal(patched,0); assert.equal(tries,1); }
+    else { const result=await run(); assert.equal(result.sha,next); assert.equal(result.segnaposto,scenario==='fallback'); assert.equal(patched,1); }
+    assert.equal(confirmed,['fallback','cancel'].includes(scenario)?1:0);
+  }
+  // Ripubblicazione su un ramo davvero vuoto: nessun base_tree inesistente.
+  await sandbox.scriviCommit(repo,{...ctx,treeSha:empty},[{path:'index.html',sha:blob}], 'Ripubblica', {api: async (p,o)=> {
+    if(p.endsWith('/git/trees')) {assert.equal('base_tree' in o.corpo,false); return {dati:{sha:markerTree}};}
+    if(p.endsWith('/git/commits')) return {dati:{sha:next}};
+    assert.equal(o.corpo.force,false); return {dati:{}};
+  }});
+  console.log('OK: svuotamento atomico, fallback .gitkeep, annullamento, errore, ramo cambiato, verifica e ripubblicazione.');
+}
+
 (async () => {
+  await provaElimina();
+  await provaSvuota();
   provaAnteprima();
   await provaDestinazione();
   await provaJavaCorrente();

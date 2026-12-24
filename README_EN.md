@@ -20,7 +20,7 @@ Pubblica is an installable web app with an IT / EN selector. Its English interfa
 | Build | Prepare GitHub Actions builds for Python, HTML, Kivy, and Android Studio Java/Kotlin projects; create Windows EXEs from Python or HTML apps. Build support depends on the selected project and workflow. |
 | Site & PWA | Open GitHub Pages, check installability, add missing PWA files after confirmation, and install the selected project on this device with browser confirmation. Offline operation depends on the project's own caching. |
 | Diagnose | Inspect publishing, startup, missing files, and common build-log failures. Proposed repository fixes require confirmation. |
-| Repositories | Open, create, or manage repositories and prepare Termux installation commands. |
+| Repositories | Open, create, empty or delete repositories and prepare Termux installation commands. To delete, type only `ELIMINA` and confirm the full repository name in the final dialog. |
 
 ## Try it
 

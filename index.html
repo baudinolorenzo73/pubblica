@@ -586,7 +586,7 @@ footer::before{content:"";display:block;height:1px;max-width:860px;margin:0 auto
     <h2>Elimina un repository</h2>
     <div class="proj">Progetto: <b class="nome-attivo"></b></div>
     <p class="nota">Elimina repository, cronologia, issue e sito Pages. <b>Non si può annullare.</b> Servono permessi di amministrazione (token con <code>delete_repo</code>).</p>
-    <label for="elimina-conf">Per confermare scrivi esattamente: <code id="elimina-atteso">ELIMINA …</code></label>
+    <label for="elimina-conf">Per confermare scrivi esattamente: <code id="elimina-atteso">ELIMINA</code></label>
     <input id="elimina-conf" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
     <div class="riga" style="margin-top:12px"><button id="btn-elimina" type="button" class="pericolo primario">Elimina per sempre</button></div>
     <div id="esito-elimina" aria-live="polite"></div>
@@ -1219,7 +1219,7 @@ function spiega(e) {
   const m = (e.dati && e.dati.message) || '';
   if (e.status === 401) return 'GitHub non riconosce il token: controllalo in Impostazioni → Accesso.';
   if (e.status === 403) return 'GitHub rifiuta l\'operazione (permessi del token insufficienti o limite di richieste). ' + m;
-  if (e.status === 404) return 'Non trovato: il repository non esiste oppure il token non vi ha accesso. ' + (m && m !== 'Not Found' ? m : '');
+  if (e.status === 404) return `GitHub 404: risorsa non trovata o accesso negato${e.operazione ? ' (' + e.operazione + ')' : ''}. ` + (m && m !== 'Not Found' ? m : '');
   if (e.status === 409) return 'Il repository è vuoto o in conflitto: ' + m;
   if (e.status === 422) return 'GitHub non accetta la richiesta: ' + m;
   if (e.status === 429) return 'Troppe richieste a GitHub in poco tempo: attendi un minuto e riprova.';
@@ -1241,6 +1241,8 @@ function attesaRiprova(r) {
 /* ripeti: false per le operazioni che non si possono ripetere senza effetti (creare o eliminare un repository).
    segnale: permette di interrompere la richiesta dall'esterno (pulsante «Interrompi l'invio»). */
 async function gh(percorso, { metodo = 'GET', corpo, ripeti = true, segnale } = {}) {
+  const url = new URL(percorso, API);
+  if (url.origin !== API || url.username || url.password) throw new Error('Indirizzo API GitHub non valido.');
   for (let tentativo = 1; ; tentativo++) {
     if (segnale && segnale.aborted) throw erroreInterrotta();
     const ctrl = new AbortController();
@@ -1249,7 +1251,7 @@ async function gh(percorso, { metodo = 'GET', corpo, ripeti = true, segnale } = 
     if (segnale) segnale.addEventListener('abort', fermaDaFuori, { once: true });
     let r = null, testo = '', guasto = null;
     try {
-      r = await fetch(percorso.startsWith('http') ? percorso : API + percorso, {
+      r = await fetch(url.href, {
         method: metodo,
         signal: ctrl.signal,
         cache: 'no-store', // GitHub dice al browser di tenere le risposte 60 s: senza questo si leggono dati vecchi
@@ -1271,7 +1273,7 @@ async function gh(percorso, { metodo = 'GET', corpo, ripeti = true, segnale } = 
     if (r.ok) return { dati, r };
     const attesa = attesaRiprova(r);
     if (ripeti && attesa != null && tentativo < TENTATIVI) { await pausa(attesa); continue; }
-    const e = new Error('GitHub ' + r.status); e.status = r.status; e.dati = dati; e.message = spiega(e); throw e;
+    const e = new Error('GitHub ' + r.status); e.status = r.status; e.dati = dati; e.operazione = metodo + ' ' + url.pathname; e.message = spiega(e); throw e;
   }
 }
 
@@ -1530,9 +1532,12 @@ async function sorgenteDa(files) {
    Usate da Pubblica, Svuota, Controlla e ripara, Rendi installabile, EXE e Crea APK: un solo modo di leggere un ramo,
    caricare file, fare un commit «tutto o niente» e gestire GitHub Pages. api = funzione per le chiamate (di base gh). */
 /* Stato di un ramo: ultimo commit e albero completo dei file (head già noto → non lo rilegge). */
+const ALBERO_VUOTO = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 async function leggiRamo(repo, ramo, head, api = gh) {
   if (!head) head = (await api(`/repos/${repo}/git/ref/heads/${rifRamo(ramo)}`)).dati.object.sha;
   const commit = (await api(`/repos/${repo}/git/commits/${head}`)).dati;
+  // GitHub può rispondere 404 alla lettura di un albero realmente vuoto.
+  if (commit.tree.sha === ALBERO_VUOTO) return { ramo, head, treeSha: ALBERO_VUOTO, tree: [] };
   const albero = (await api(`/repos/${repo}/git/trees/${commit.tree.sha}?recursive=1`)).dati;
   if (albero.truncated) throw new Error('Il repository ha troppi file per essere letto da qui: usa lo script Termux o un repository dedicato.');
   return { ramo, head, treeSha: commit.tree.sha, tree: albero.tree };
@@ -1551,7 +1556,8 @@ async function inviaBlob(repo, file, opz = {}) {
    voci = [{ path, mode, type, sha }] (sha null = file tolto). opz: segnale, avanza(), primaDelRamo(), api. */
 async function scriviCommit(repo, ctx, voci, messaggio, opz = {}) {
   const api = opz.api || gh, segnale = opz.segnale, avanza = opz.avanza || (() => {});
-  const albero = (await api(`/repos/${repo}/git/trees`, { metodo: 'POST', ripeti: true, segnale, corpo: { base_tree: ctx.treeSha, tree: voci } })).dati;
+  const corpoAlbero = ctx.treeSha === ALBERO_VUOTO ? { tree: voci } : { base_tree: ctx.treeSha, tree: voci };
+  const albero = (await api(`/repos/${repo}/git/trees`, { metodo: 'POST', ripeti: true, segnale, corpo: corpoAlbero })).dati;
   avanza();
   const commit = (await api(`/repos/${repo}/git/commits`, { metodo: 'POST', ripeti: true, segnale, corpo: { message: messaggio, tree: albero.sha, parents: [ctx.head] } })).dati;
   avanza();
@@ -2009,6 +2015,50 @@ async function creaRepo() {
     $('#nuovo-conf').value = ''; $('#nuovo-nome').value = ''; $('#nuovo-desc').value = '';
   } catch (e) { msg(out, 'err', '✗ ' + e.message); } finally { occupato(false); }
 }
+/* Svuotamento atomico: costruisce un albero nuovo, senza cancellazioni ricorsive sha:null.
+   Se GitHub rifiuta l'albero vuoto, solo con un'altra conferma lascia un .gitkeep vuoto. */
+async function svuotaConCommit(repo, ctx, accettaSegnaposto, api = gh) {
+  const radice = `/repos/${repo}`;
+  const ref = `/git/ref/heads/${rifRamo(ctx.ramo)}`;
+  const shaValido = s => /^[a-f0-9]{40}$/i.test(s || '');
+  let fase = 'creazione albero vuoto', segnaposto = false, commitSha = '', aggiornato = false;
+  const creaAlbero = async tree => (await api(radice + '/git/trees', { metodo: 'POST', ripeti: false, corpo: { tree } })).dati;
+  try {
+    let albero;
+    try { albero = await creaAlbero([]); }
+    catch (e) {
+      if (e.status !== 404 && e.status !== 422) throw e;
+      if (!accettaSegnaposto()) return null;
+      fase = 'creazione albero con .gitkeep';
+      segnaposto = true;
+      albero = await creaAlbero([{ path: '.gitkeep', mode: '100644', type: 'blob', content: '' }]);
+    }
+    if (!albero || !shaValido(albero.sha) || (segnaposto
+      ? !Array.isArray(albero.tree) || albero.tree.length !== 1 || albero.tree[0].path !== '.gitkeep' || albero.tree[0].type !== 'blob' || albero.tree[0].sha !== 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391'
+      : albero.sha !== ALBERO_VUOTO)) throw new Error('GitHub non ha confermato il contenuto previsto del nuovo albero.');
+    fase = 'verifica destinazione e ramo';
+    const info = (await api(radice)).dati;
+    verificaIdentitaRepo(repo, info, ctx);
+    if (!info.permissions?.push || info.archived) throw new Error('Il repository non è scrivibile.');
+    if ((await api(radice + ref)).dati.object.sha !== ctx.head) throw new Error('Il ramo è cambiato: riapri e conferma lo svuotamento.');
+    fase = 'creazione commit';
+    const commit = (await api(radice + '/git/commits', { metodo: 'POST', ripeti: false, corpo: { message: 'Svuota repository ' + repo, tree: albero.sha, parents: [ctx.head] } })).dati;
+    if (!shaValido(commit?.sha)) throw new Error('GitHub non ha restituito un commit valido.');
+    commitSha = commit.sha;
+    fase = 'aggiornamento ramo ' + ctx.ramo;
+    await api(radice + '/git/refs/heads/' + rifRamo(ctx.ramo), { metodo: 'PATCH', ripeti: false, corpo: { sha: commitSha, force: false } });
+    aggiornato = true;
+    fase = 'verifica finale';
+    const finale = await leggiRamo(repo, ctx.ramo, undefined, api);
+    if (finale.head !== commitSha || finale.treeSha !== albero.sha || (segnaposto
+      ? finale.tree.length !== 1 || finale.tree[0].path !== '.gitkeep' || finale.tree[0].sha !== 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391'
+      : finale.tree.length !== 0)) throw new Error('Lo stato del ramo non corrisponde al commit atteso.');
+    return { sha: commitSha, segnaposto };
+  } catch (e) {
+    const dettaglio = e.status ? `HTTP ${e.status} — ${e.dati?.message || 'Richiesta rifiutata'}` : e.message;
+    throw new Error(`${fase}: ${dettaglio}. ${aggiornato || commitSha ? 'Prima di riprovare, verifica lo stato del ramo su GitHub.' : 'Il ramo non è stato modificato da questa operazione.'}`);
+  }
+}
 async function svuotaRepo() {
   if (S.occupato) return;
   const out = '#esito-svuota'; pulisci(out);
@@ -2023,11 +2073,31 @@ async function svuotaRepo() {
     const voci = ctx.tree.filter((t) => t.type === 'blob' || t.type === 'commit');
     if (!voci.length) return msg(out, 'inf', 'Il repository è già vuoto.');
     if (!confirm(`Verranno eliminati ${voci.length} file dal ramo ${ctx.ramo} di ${repo}. La cronologia resta. Procedere?`)) return;
-    await scriviCommit(repo, ctx, voci.map((t) => ({ path: t.path, mode: t.mode, type: t.type, sha: null })), 'Svuota repository ' + repo);
-    msg(out, 'ok', `✓ Repository svuotato (${voci.length} file): https://github.com/${repo}`);
+    const risultato = await svuotaConCommit(repo, ctx, () => confirm('GitHub non ha accettato un albero completamente vuoto. Eliminare tutti i file del progetto lasciando solo un file vuoto .gitkeep? La cronologia resta.'));
+    if (!risultato) return msg(out, 'inf', 'Operazione annullata. Nessun file eliminato.');
+    invalidaSito(repo);
+    msg(out, 'ok', `✓ Repository svuotato e verificato (${voci.length} file originali rimossi${risultato.segnaposto ? '; resta solo .gitkeep vuoto' : ''}): https://github.com/${repo}`);
     $('#svuota-conf').value = '';
     if (S.perRepo === repo) azzeraPubblica(); // un'eventuale anteprima non vale più
   } catch (e) { msg(out, 'err', '✗ ' + e.message); } finally { occupato(false); }
+}
+/* Conferma breve, ma l'identità e i permessi del repository sono verificati prima del DELETE. */
+async function eliminaConConferma(repo, parola, conferma, api = gh) {
+  if (parola.trim() !== 'ELIMINA') throw new Error('Per confermare scrivi esattamente: ELIMINA');
+  const leggi = async () => {
+    const { dati: info, r } = await api(`/repos/${repo}`);
+    verificaIdentitaRepo(repo, info);
+    if (!info.permissions?.admin) throw new Error('Serve il permesso di amministrazione su ' + repo + '.');
+    const scopes = r?.headers?.get('x-oauth-scopes');
+    if (scopes && !scopes.split(',').some(s => s.trim() === 'delete_repo')) throw new Error('Al token classico manca il permesso delete_repo.');
+    return info;
+  };
+  const info = await leggi();
+  if (!conferma(`ELIMINARE DEFINITIVAMENTE ${info.full_name}?\nNon si può annullare.`)) return false;
+  verificaIdentitaRepo(repo, await leggi(), { id: info.id, ramo: info.default_branch });
+  const { r } = await api(`/repos/${repo}`, { metodo: 'DELETE', ripeti: false });
+  if (r?.status !== 204) throw new Error('GitHub non ha confermato l’eliminazione. Verifica lo stato del repository su GitHub prima di riprovare.');
+  return true;
 }
 async function eliminaRepo() {
   if (S.occupato) return;
@@ -2036,14 +2106,15 @@ async function eliminaRepo() {
   try {
     if (!TOKEN) throw new Error('Serve il token: inseriscilo in Impostazioni → Accesso.');
     const repo = repoScelto();
-    if ($('#elimina-conf').value.trim() !== 'ELIMINA ' + repo) throw new Error('Per confermare scrivi esattamente: ELIMINA ' + repo);
-    if (!confirm(`ELIMINARE DEFINITIVAMENTE ${repo}?\nNon si può annullare.`)) return;
-    await gh(`/repos/${repo}`, { metodo: 'DELETE', ripeti: false });
+    const parola = $('#elimina-conf').value; $('#elimina-conf').value = '';
+    if (!await eliminaConConferma(repo, parola, testo => confirm(testo))) return msg(out, 'inf', 'Operazione annullata.');
+    invalidaSito(repo);
+    if (S.perRepo && S.perRepo.toLowerCase() === repo.toLowerCase()) azzeraPubblica();
     // Toglie il repository anche dall'elenco: altrimenti resterebbe attivo e darebbe 404.
-    CFG.repo = CFG.repo.filter((r) => r.id !== repo); CFG = pulisciCfg(CFG); salvaCfg(); aggiornaTutto();
+    CFG.repo = CFG.repo.filter((r) => r.id.toLowerCase() !== repo.toLowerCase()); CFG = pulisciCfg(CFG); salvaCfg(); aggiornaTutto();
     msg(out, 'ok', '✓ Repository eliminato da GitHub e tolto dall\'elenco: ' + repo);
     $('#elimina-conf').value = '';
-  } catch (e) { msg(out, 'err', '✗ ' + e.message); } finally { occupato(false); }
+  } catch (e) { msg(out, 'err', '✗ ' + e.message + (e.rete ? ' Verifica lo stato su GitHub prima di riprovare.' : '')); } finally { occupato(false); }
 }
 
 /* ---------- elenco repository dell'account (tutte le pagine, max 1000) ---------- */
@@ -2769,8 +2840,13 @@ const VISTE = ['menu', 'g-compila', 'g-utility', 'pubblica', 'link', 'diagnosi',
 const PADRE = { apk: 'g-compila', exe: 'g-compila', java: 'g-compila', log: 'g-compila', diagnosi: 'g-utility', link: 'g-utility', crea: 'g-utility', svuota: 'g-utility', elimina: 'g-utility', installa: 'g-utility' };
 const NOME_VISTA = { menu: 'Menu', 'g-compila': 'Compila', 'g-utility': 'Utility' };
 let VISTA_ORA = 'menu';
+let ULTIMO_REPO_CONFERMA = null;
 function vai(nome) {
   if (S.occupato) return;
+  if (nome !== VISTA_ORA) {
+    if (nome === 'elimina' || VISTA_ORA === 'elimina') { $('#elimina-conf').value = ''; pulisci('#esito-elimina'); }
+    if (nome === 'svuota' || VISTA_ORA === 'svuota') { $('#svuota-conf').value = ''; pulisci('#esito-svuota'); }
+  }
   for (const v of VISTE) $('#v-' + v).hidden = v !== nome;
   VISTA_ORA = nome;
   $('#btn-menu').hidden = nome === 'menu';
@@ -2810,7 +2886,11 @@ function aggiornaTutto() {
   }));
   sel.value = CFG.attivo; sel.disabled = !visibili.length || S.occupato;
   document.querySelectorAll('.nome-attivo').forEach((e) => { e.textContent = CFG.attivo ? nomeRepoCfg(CFG.attivo) : '(nessuno)'; });
-  $('#elimina-atteso').textContent = 'ELIMINA ' + (CFG.attivo || '…');
+  if (ULTIMO_REPO_CONFERMA !== CFG.attivo) {
+    ULTIMO_REPO_CONFERMA = CFG.attivo;
+    $('#elimina-conf').value = ''; $('#svuota-conf').value = '';
+    pulisci('#esito-elimina'); pulisci('#esito-svuota');
+  }
   $('#voce-apri').dataset.url = 'https://github.com/' + (CFG.attivo || encodeURIComponent(CFG.utente));
   aggiornaApri();
   aggiornaSito();
@@ -3011,7 +3091,7 @@ $('#btn-reset').addEventListener('click', () => {
 /* ---------- app installabile (PWA): installa, aggiorna, numero di versione ----------
    Funziona solo se la pagina è aperta da https:// (es. GitHub Pages) con sw.js e
    manifest.webmanifest accanto. Aperta come file resta una pagina normale. */
-const VERSIONE = self.VERSIONE || '3.21.11'; // fallback anche senza versione.js nell'EXE
+const VERSIONE = self.VERSIONE || '3.21.13'; // fallback anche senza versione.js nell'EXE
 document.querySelectorAll('.num-versione').forEach((e) => { e.textContent = VERSIONE; });
 // reg = registrazione del service worker, nuovo = versione scaricata in attesa, richiesta = invito a installare
 const PWA = { reg: null, nuovo: null, richiesta: null, aggiornando: false };

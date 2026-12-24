@@ -1,4 +1,30 @@
-# Pubblica 3.21.8 — controllo finale
+# Pubblica 3.21.13 — controllo totale
+
+24 dicembre 2026. Pacchetto basato sulla 3.21.12, che corregge la creazione dell'albero Git durante lo svuotamento. Nessuna scrittura o eliminazione effettuata su GitHub.
+
+## Correzioni
+
+- **Elimina repository:** scrivere solo `ELIMINA`, verificare il nome completo nella finestra di conferma. Controllo dell'identità, dei permessi amministrativi e del repository prima della richiesta DELETE, senza retry automatico. Annullamento senza scritture; rimozione dall'elenco dopo conferma HTTP 204.
+- **Svuota repository:** mantiene la correzione 3.21.12 (nuovo albero, eventuale `.gitkeep` solo dopo ulteriore conferma, verifica del ramo e della cronologia).
+- **Sicurezza:** azzeramento delle conferme al cambio del progetto o della schermata. Richieste con token limitate all'origine API di GitHub; 404 con operazione e percorso; verifica manuale in caso di esito di rete incerto.
+- **Aggiornamento:** versione coerente tra HTML, versione.js, versione.json e cache PWA. Documentazione italiana e inglese aggiornata.
+
+## Verifiche 3.21.13
+
+| Area | Verifica | Esito |
+|---|---|---|
+| Interfaccia | 246 ID HTML unici, etichette collegate, JavaScript valido, navigazione e lingua, filtro EXE | Passata |
+| Pubblicazione | Destinazione ZIP/cartella, identità GitHub, anteprima completa/patch/Java, protezione file e workflow | Passata su dati simulati |
+| Repository | Eliminazione: parola errata, annullamento, permessi, identità cambiata, errore di rete, HTTP 204; svuotamento e ripubblicazione | Passata su dati simulati |
+| Utility e Pages | Diagnosi unica, ramo Pages, dati temporanei e installazione progetto | Passata su dati simulati |
+| PWA | Risorse su HTTP locale, manifest, icone, cache e navigazione offline simulata | Passata; Chromium locale non avviabile (binario mancante) |
+| APK / EXE | Progetto Java corrente, ricerca artifact, diagnosi log, sintassi workflow Java/YAML/Bash e Python generato, struttura PE di prova | Passata; nessuna compilazione reale |
+
+Test ripetibili: `node docs/test-integrazioni.cjs`. Il collaudo con Chromium reale, l'installazione sul dispositivo e le build GitHub Actions restano da verificare. La PWA può aprirsi offline, ma le operazioni GitHub richiedono internet.
+
+Dopo la pubblicazione, verificare la versione 3.21.13 e provare svuotamento ed eliminazione soltanto su un repository temporaneo appositamente creato. Eseguire build reali APK ed EXE su progetti di prova.
+
+## Storico: Pubblica 3.21.8
 
 Pacchetto completo per GitHub Pages, basato sulla 3.21.7. Nessun repository è stato modificato.
 

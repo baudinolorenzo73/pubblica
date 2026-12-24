@@ -92,7 +92,7 @@ flowchart LR
 - **🩺 Controlla e ripara**: con «Controlla tutto» verifica ramo, Pages, pagina iniziale, riferimenti, manifest, service worker, icone e sito online. Può rendere il sito installabile aggiungendo i file PWA mancanti. Mostra le **correzioni sicure** e le applica solo dopo conferma, senza mai cancellare file.
 
 #### 🗂️ Repository
-- Crea, svuota, elimina (per eliminare devi scrivere «ELIMINA» e il nome del repository: niente cancellazioni per sbaglio).
+- Crea, svuota, elimina (per eliminare scrivi solo «ELIMINA» e conferma il nome completo nel riepilogo finale).
 - **💻 Installa in Termux**: spunti i repository e Pubblica prepara il comando `installa-repo`, che li scarica in `~/progetti`, installa `requirements.txt` e crea un comando per avviarli.
 
 ### 📥 Condividi con Pubblica
@@ -152,6 +152,17 @@ Le richieste a GitHub non passano mai dalla cache: Pubblica vede sempre lo stato
 - Le regole di sicurezza della pagina (Content-Security-Policy) permettono connessioni solo verso GitHub, i suoi server di file e PyPI.
 
 ## Novità
+
+### 3.21.13
+
+- Per eliminare un repository basta scrivere `ELIMINA`. Pubblica verifica identità e permessi, mostra il nome completo per la conferma finale e ricontrolla la destinazione prima di inviare la cancellazione, senza tentativi automatici.
+- Le conferme vengono azzerate al cambio del progetto o della schermata. Gli errori HTTP 404 indicano la risorsa e l'operazione; le richieste API con token sono limitate al dominio GitHub API.
+
+### 3.21.12
+
+- «Svuota un repository» costruisce un nuovo albero Git senza le richieste di cancellazione dei singoli file che potevano fallire con HTTP 404. Se GitHub rifiuta l'albero vuoto, una conferma aggiuntiva permette di lasciare solo `.gitkeep` vuoto.
+- Ricontrolla identità e ramo prima di aggiornare il riferimento, conserva la cronologia e verifica il risultato. Gli errori indicano la fase, il codice HTTP e la risposta di GitHub, senza mostrare il token.
+- Un ramo con un albero realmente vuoto può essere utilizzato per pubblicare nuovamente senza dipendere dalla lettura dell'albero vuoto.
 
 ### 3.21.11
 
