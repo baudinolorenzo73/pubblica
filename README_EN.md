@@ -30,6 +30,8 @@ Pubblica is an installable web app with an IT / EN selector. Its English interfa
 
 To host your own copy, upload the contents of the source ZIP to the root of your GitHub Pages repository, including `index.html`, `manifest.webmanifest`, `sw.js`, `i18n.js`, `versione.js`, `versione.json`, and `icone/`. Enable GitHub Pages for the branch and root directory. Detailed instructions remain in Italian; see the [full Italian README](README.md). Confirmation words such as `CREA`, `SVUOTA`, and `ELIMINA` must be typed exactly as displayed.
 
+ZIP and folder names and repository metadata can differ from the selected repository: the preview shows a warning only, with no typed destination confirmation. GitHub repository identity checks and deletion safeguards remain in place.
+
 ## Privacy and limitations
 
 The app stores a token in your browser when you choose to save it. Other apps served from the same origin may be able to access that browser storage; use a separate account or domain for untrusted sites. Repository operations need network access and suitable GitHub permissions. PWA installation is always mediated by the browser; this page cannot silently install another app or force a Windows desktop shortcut. Build outputs depend on GitHub Actions and the input project's compatibility.

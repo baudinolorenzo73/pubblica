@@ -455,10 +455,6 @@ footer::before{content:"";display:block;height:1px;max-width:860px;margin:0 auto
     <h2>Anteprima</h2>
     <div id="riassunto"></div>
     <div id="verifica-destinazione" aria-live="polite"></div>
-    <div id="box-destinazione" hidden>
-      <label for="in-destinazione">Per confermare, scrivi proprietario/nome del repository:</label>
-      <input id="in-destinazione" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
-    </div>
     <div class="conta" id="conta"></div>
     <ul class="elenco" id="elenco" aria-label="File interessati"></ul>
     <div id="box-elimina" hidden>
@@ -1417,33 +1413,28 @@ function regoleGitignore(testo) {
   return regole;
 }
 
-/* Una corrispondenza del nome non prova la proprietà del progetto. Un repository dichiarato conta anche il proprietario. */
+/* Nomi e metadati sono soltanto indizi informativi: non bloccano la pubblicazione manuale. */
 function destinazioneSorgente(src, repo) {
   const normalizza = (s) => s.toLowerCase().replace(/[\s._-]+/g, '-').replace(/^-+|-+$/g, '');
   const nomeRepo = normalizza(repo.split('/')[1]);
-  const nomi = [src.nomeOrigine, src.cartellaProgetto].filter(Boolean).map((s) => s.trim().replace(/\.zip$/i, ''));
-  const indizi = nomi.map((s) => {
-    const base = normalizza(s);
-    if (base === nomeRepo) return true;
-    const senzaVersione = normalizza(s.replace(/[\s._-]+(?:v\d+(?:\.\d+)+(?:[\s._-].*)?|\d+(?:\.\d+)+)$/i, ''));
-    if (!senzaVersione || /^(app|dist|build|src|main|master|root|site|sito|progetto|project|backup|download|files|patch|release|archivio|docs|www)$/.test(senzaVersione)) return null;
-    return senzaVersione === nomeRepo;
-  }).filter((x) => x !== null);
+  const nomi = [src.nomeOrigine, src.cartellaProgetto].filter(Boolean).map(s => s.trim().replace(/\.zip$/i, ''));
+  const indizi = nomi.map(s => {
+    if (normalizza(s) === nomeRepo) return true;
+    const base = normalizza(s.replace(/[\s._-]+(?:v\d+(?:\.\d+)+(?:[\s._-].*)?|\d+(?:\.\d+)+)$/i, ''));
+    if (!base || /^(app|dist|build|src|main|master|root|site|sito|progetto|project|backup|download|files|patch|release|archivio|docs|www)$/.test(base)) return null;
+    return base === nomeRepo;
+  });
   const dichiarato = src.repoDichiarato;
   if (dichiarato && dichiarato.toLowerCase() !== repo.toLowerCase()) return 'dichiarato-diverso';
   if (indizi.includes(false)) return 'nome-diverso';
   if (dichiarato || indizi.includes(true)) return 'compatibile';
-  return src.tipoOrigine === 'file' ? 'file' : 'incerto';
-}
-function richiedeConfermaDestinazione(esito) {
-  return esito !== 'compatibile' && esito !== 'file';
+  return src.tipoOrigine === 'file' ? 'file' : 'libero';
 }
 function invioRapidoConsentito(src, esito) {
-  return src.tipoOrigine === 'file' && !src.java && !richiedeConfermaDestinazione(esito);
+  return src.tipoOrigine === 'file' && !src.java && (esito === 'file' || esito === 'compatibile');
 }
-function confermaDestinazioneValida(src, repo, attivo, perRepo, testo) {
-  if (repo.toLowerCase() !== attivo.toLowerCase() || repo.toLowerCase() !== perRepo.toLowerCase()) return false;
-  return !richiedeConfermaDestinazione(destinazioneSorgente(src, repo)) || testo.trim().toLowerCase() === repo.toLowerCase();
+function destinazioneAttivaValida(repo, attivo, perRepo) {
+  return repo.toLowerCase() === attivo.toLowerCase() && repo.toLowerCase() === perRepo.toLowerCase();
 }
 
 async function sorgenteDa(files) {
@@ -1692,7 +1683,6 @@ function occupato(si) {
   document.body.setAttribute('aria-busy', si ? 'true' : 'false');
   $('#sel-attivo').disabled = si || !CFG.repo.length;
   $('#escludi-exe').disabled = si || !CFG.repo.length;
-  $('#in-destinazione').disabled = si;
   $('#btn-aggiorna').disabled = si; // non si ricarica la pagina mentre GitHub sta lavorando
 }
 /* Riporta la schermata «Pubblica» allo stato iniziale. */
@@ -1700,7 +1690,7 @@ function azzeraPubblica() {
   S.src = null; S.ctx = null; S.calc = null; S.perRepo = ''; S.versioneNuova = null; S.cambiate = '';
   S.attesa++; // ferma l'eventuale controllo del sito ancora in corso
   $('#card-anteprima').hidden = true; $('#sel-zip-box').hidden = true; $('#box-elimina').hidden = true;
-  $('#box-destinazione').hidden = true; $('#in-destinazione').value = ''; pulisci('#verifica-destinazione');
+  pulisci('#verifica-destinazione');
   $('#in-elimina').value = ''; $('#btn-pubblica').disabled = true;
   pulisci('#esito-analisi'); pulisci('#esito-pubblica');
   $('#in-file').value = ''; $('#in-cartella').value = '';
@@ -1752,7 +1742,7 @@ function aggiornaPulsantePubblica() {
   const c = S.calc, ctx = S.ctx;
   $('#btn-pubblica').disabled = S.occupato || !c || !ctx
     || !(c.aggiunti.length + c.modificati.length + c.eliminati.length)
-    || !confermaDestinazioneValida(S.src, ctx.repo, CFG.attivo, S.perRepo, $('#in-destinazione').value);
+    || !destinazioneAttivaValida(ctx.repo, CFG.attivo, S.perRepo);
 }
 function mostra() {
   const c = S.calc;
@@ -1774,15 +1764,8 @@ function mostra() {
   const esito = destinazioneSorgente(S.src, S.ctx.repo);
   const verifica = '#verifica-destinazione';
   pulisci(verifica);
-  if (esito === 'compatibile') msg(verifica, 'inf', 'Il progetto sembra compatibile. Controlla il repository qui sopra.');
-  else if (esito === 'dichiarato-diverso') msg(verifica, 'avv', 'Repository dichiarato nei file: ' + S.src.repoDichiarato);
-  else if (esito === 'nome-diverso') msg(verifica, 'avv', 'Il nome dello ZIP o della cartella non coincide con il repository.');
-  else if (esito === 'incerto') msg(verifica, 'avv', 'Non riesco a riconoscere il progetto dai file.');
-  const richiede = tot > 0 && richiedeConfermaDestinazione(esito);
-  $('#box-destinazione').hidden = !richiede;
-  $('#in-destinazione').value = '';
-  $('#in-destinazione').placeholder = richiede ? S.ctx.repo : '';
-  if (richiede) msg(verifica, 'inf', 'Se la destinazione non è quella giusta, torna al menu e cambia progetto.');
+  if (esito === 'dichiarato-diverso') msg(verifica, 'avv', 'Repository dichiarato nei file: ' + S.src.repoDichiarato);
+  else if (esito === 'nome-diverso') msg(verifica, 'avv', 'Il nome dello ZIP o della cartella è diverso dal repository. Puoi pubblicare comunque.');
   $('#conta').innerHTML = `<span class="a">${c.aggiunti.length} nuovi</span><span class="m">${c.modificati.length} modificati</span><span class="e">${c.eliminati.length} rimossi</span>`;
   const righe = [...c.aggiunti.map((p) => ['a', p]), ...c.modificati.map((p) => ['m', p]), ...c.eliminati.map((p) => ['e', p])];
   $('#elenco').replaceChildren(...righe.slice(0, 60).map(([k, p]) => Object.assign(document.createElement('li'), { className: k, textContent: p })));
@@ -1824,7 +1807,7 @@ async function pubblica(automatica = false) {
   const c = S.calc, src = S.src, ctx = S.ctx, repo = ctx.repo; // copie locali: lo stato non cambia a metà
   if (!(c.aggiunti.length + c.modificati.length + c.eliminati.length)) return;
   if (automatica && !invioRapidoConsentito(src, destinazioneSorgente(src, repo))) return;
-  if (!confermaDestinazioneValida(src, repo, CFG.attivo, S.perRepo, $('#in-destinazione').value)) {
+  if (!destinazioneAttivaValida(repo, CFG.attivo, S.perRepo)) {
     pulisci('#esito-pubblica');
     return msg('#esito-pubblica', 'err', 'Destinazione non confermata: controlla il repository nell’anteprima.');
   }
@@ -1879,7 +1862,7 @@ async function pubblica(automatica = false) {
     }
     // Lavoro concluso: l'esito resta visibile, ma non si può ripubblicare la stessa analisi.
     S.src = null; S.calc = null; S.ctx = null; S.perRepo = '';
-    $('#box-elimina').hidden = true; $('#box-nota').hidden = true; $('#box-destinazione').hidden = true;
+    $('#box-elimina').hidden = true; $('#box-nota').hidden = true;
   } catch (e) {
     if (e.interrotta) {
       msg('#esito-pubblica', 'inf', 'Invio interrotto: su GitHub non è cambiato nulla. Puoi pubblicare di nuovo quando vuoi.');
@@ -2978,7 +2961,6 @@ zona.addEventListener('drop', (e) => {
   }
   S.ultimi = [...e.dataTransfer.files]; S.daCartella = false; $('#sel-zip-box').hidden = true; nuoviFile(S.ultimi);
 });
-$('#in-destinazione').addEventListener('input', aggiornaPulsantePubblica);
 $('#btn-pubblica').addEventListener('click', () => pubblica());
 $('#btn-interrompi').addEventListener('click', () => {
   if (!S.ferma) return;
@@ -3091,7 +3073,7 @@ $('#btn-reset').addEventListener('click', () => {
 /* ---------- app installabile (PWA): installa, aggiorna, numero di versione ----------
    Funziona solo se la pagina è aperta da https:// (es. GitHub Pages) con sw.js e
    manifest.webmanifest accanto. Aperta come file resta una pagina normale. */
-const VERSIONE = self.VERSIONE || '3.21.13'; // fallback anche senza versione.js nell'EXE
+const VERSIONE = self.VERSIONE || '3.21.14'; // fallback anche senza versione.js nell'EXE
 document.querySelectorAll('.num-versione').forEach((e) => { e.textContent = VERSIONE; });
 // reg = registrazione del service worker, nuovo = versione scaricata in attesa, richiesta = invito a installare
 const PWA = { reg: null, nuovo: null, richiesta: null, aggiornando: false };

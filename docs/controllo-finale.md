@@ -1,4 +1,10 @@
-# Pubblica 3.21.13 — controllo totale
+# Pubblica 3.21.14 — conferma destinazione semplificata
+
+- Nomi ZIP/cartella diversi e metadati con destinazione differente: soltanto avvisi, nessun campo da compilare. Pubblicazione sempre manuale per ZIP e cartelle.
+- Il pulsante rimane attivo in presenza di questi avvisi; si blocca se il progetto attivo è cambiato dopo l'anteprima. L'identità effettiva del repository e del ramo è verificata prima di scrivere.
+- Test di integrazione superati, inclusi avviso non bloccante, nome libero, cambio destinazione e identità GitHub in simulazione. Nessuna pubblicazione reale.
+
+## Storico: Pubblica 3.21.13 — controllo totale
 
 24 dicembre 2026. Pacchetto basato sulla 3.21.12, che corregge la creazione dell'albero Git durante lo svuotamento. Nessuna scrittura o eliminazione effettuata su GitHub.
 

@@ -153,6 +153,10 @@ Le richieste a GitHub non passano mai dalla cache: Pubblica vede sempre lo stato
 
 ## Novità
 
+### 3.21.14
+
+- I nomi di ZIP e cartelle sono liberi: se differiscono dal repository, appare solo un avviso. Anche un diverso repository indicato in `versione.json` è segnalato senza richiedere di scrivere il nome. L'anteprima mostra la destinazione, e rimangono i controlli dell'identità GitHub e le conferme per le rimozioni.
+
 ### 3.21.13
 
 - Per eliminare un repository basta scrivere `ELIMINA`. Pubblica verifica identità e permessi, mostra il nome completo per la conferma finale e ricontrolla la destinazione prima di inviare la cancellazione, senza tentativi automatici.

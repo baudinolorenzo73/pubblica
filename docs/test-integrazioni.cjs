@@ -121,10 +121,14 @@ async function provaDestinazione() {
   assert.equal(sim.destinazioneSorgente({ tipoOrigine: 'cartella', nomeOrigine: 'Pubblica' }, repo), 'compatibile');
   assert.equal(sim.destinazioneSorgente({ tipoOrigine: 'cartella', nomeOrigine: 'Spesa' }, repo), 'nome-diverso');
   assert.equal(sim.destinazioneSorgente({ ...zip, cartellaProgetto: 'Spesa' }, repo), 'nome-diverso');
-  assert.equal(sim.destinazioneSorgente({ tipoOrigine: 'zip', nomeOrigine: 'backup.zip' }, repo), 'incerto');
+  assert.equal(sim.destinazioneSorgente({ tipoOrigine: 'zip', nomeOrigine: 'backup.zip' }, repo), 'libero');
   assert.equal(sim.destinazioneSorgente({ ...zip, repoDichiarato: 'altra-persona/pubblica' }, repo), 'dichiarato-diverso');
-  assert.equal(sim.confermaDestinazioneValida(zip, repo, 'lollo/spesa', repo, repo), false);
+  assert.equal(sim.destinazioneAttivaValida(repo, 'lollo/spesa', repo), false);
+  assert.equal(sim.destinazioneAttivaValida(repo, repo, repo), true);
+  assert.doesNotMatch(html, /id="in-destinazione"|id="box-destinazione"/);
+  assert.match(html, /Il nome dello ZIP o della cartella è diverso dal repository\. Puoi pubblicare comunque\./);
   assert.equal(sim.invioRapidoConsentito({ tipoOrigine: 'file' }, 'file'), true);
+  assert.equal(sim.invioRapidoConsentito({ tipoOrigine: 'file' }, 'dichiarato-diverso'), false);
   assert.equal(sim.invioRapidoConsentito({ tipoOrigine: 'cartella' }, 'compatibile'), false);
   assert.doesNotThrow(() => sim.verificaIdentitaRepo(repo, { ...ctx, full_name: 'Lollo/Pubblica', default_branch: 'main' }, ctx));
   assert.throws(() => sim.verificaIdentitaRepo(repo, { ...ctx, full_name: repo, default_branch: 'dev' }, ctx));
@@ -132,19 +136,25 @@ async function provaDestinazione() {
   assert.equal(richieste.length, 0);
   sim.S.src = { ...zip, nomeOrigine: 'spesa.zip' };
   sim.aggiornaPulsantePubblica();
+  assert.equal(sim.$('#btn-pubblica').disabled, false);
+  sim.CFG.attivo = 'lollo/spesa';
+  sim.aggiornaPulsantePubblica();
   assert.equal(sim.$('#btn-pubblica').disabled, true);
   await sim.pubblica();
   assert.equal(richieste.length, 0);
   assert.match(messaggi.at(-1), /non confermata/);
-  sim.$('#in-destinazione').value = 'lollo/spesa';
-  await sim.pubblica();
-  assert.equal(richieste.length, 0);
-  sim.$('#in-destinazione').value = repo;
+  sim.CFG.attivo = repo;
   sim.aggiornaPulsantePubblica();
   assert.equal(sim.$('#btn-pubblica').disabled, false);
   await sim.pubblica(); // ID del repository cambiato: resta una sola lettura, nessuna scrittura.
   assert.deepEqual(richieste, [['/repos/lollo/pubblica', 'GET']]);
   assert.match(messaggi.at(-1), /non conferma la destinazione/);
+  richieste.length = 0;
+  sim.S.src = { ...zip, repoDichiarato: 'altra-persona/pubblica' };
+  sim.aggiornaPulsantePubblica();
+  assert.equal(sim.$('#btn-pubblica').disabled, false);
+  await sim.pubblica();
+  assert.deepEqual(richieste, [['/repos/lollo/pubblica', 'GET']]);
 
   const enc = new TextEncoder();
   const contenuto = [{ path: 'index.html', dati: enc.encode('<title>Pubblica</title>') },
