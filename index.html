@@ -313,8 +313,15 @@ footer::before{content:"";display:block;height:1px;max-width:860px;margin:0 auto
       <li>Scrivi qui sotto che app vuoi (o che cosa cambiare).</li>
       <li>Premi «Copia» e incolla il testo in una AI (Claude, ChatGPT, Gemini…). Se modifichi un’app, allega anche il suo ZIP.</li>
       <li>Scarica lo ZIP che ti prepara.</li>
-      <li>Torna qui, «Pubblica su GitHub», scegli lo ZIP. Per avere anche l’APK metti la spunta «Crea anche l’APK».</li>
+      <li>Torna qui, «Pubblica su GitHub», scegli lo ZIP. Per avere anche l’APK o l’EXE metti le spunte sotto ai pulsanti.</li>
     </ol>
+    <h3>📱 🪟 Perché diventi anche APK ed EXE</h3>
+    <ul class="nota">
+      <li><b>Spunte:</b> in «Pubblica su GitHub» scegli APK, EXE o entrambi. Il sito resta com’è.</li>
+      <li><b>Serve:</b> <code>index.html</code> nella radice, percorsi relativi, nessuna libreria da internet, file salvati con un link «download».</li>
+      <li><b>Nell’EXE:</b> si apre in una finestra (Windows 10/11 con WebView2). GPS e sensori del PC sono poco precisi o assenti. I dati restano sul PC e non passano da soli al telefono: usa il backup.</li>
+      <li>Il testo qui sotto chiede già tutto questo all’AI. Se qualcosa non va, Pubblica ti avvisa nell’anteprima.</li>
+    </ul>
     <label for="ai-idea">La tua idea o la modifica</label>
     <textarea id="ai-idea" rows="4" placeholder="Es. un diario delle uscite in montagna con data, meta, dislivello e foto"></textarea>
     <div class="riga">
@@ -439,7 +446,8 @@ footer::before{content:"";display:block;height:1px;max-width:860px;margin:0 auto
       <select id="sel-zip"></select>
     </div>
         <label class="chk"><input type="checkbox" id="apk-auto"> <span><b>📱 Crea anche l’APK Android</b></span></label>
-    <p class="nota">L’APK compare dopo alcuni minuti nelle Releases del repository. Un progetto con la sua parte Android (come LolloGpx) viene riconosciuto anche senza spunta.</p>
+    <label class="chk"><input type="checkbox" id="exe-auto"> <span><b>🪟 Crea anche l’EXE Windows</b></span></label>
+    <p class="nota">Dopo «Pubblica ora» lascia aperta la pagina: a compilazione finita il file si scarica da solo (e resta nelle Releases). Una volta aggiunta, la compilazione resta anche se togli la spunta. Un progetto con la sua parte Android (come LolloGpx) crea l’APK anche senza spunta.</p>
     <div id="esito-analisi" aria-live="polite"></div>
   </div>
 
@@ -703,6 +711,117 @@ footer::before{content:"";display:block;height:1px;max-width:860px;margin:0 auto
 <div class="toast" id="toast"></div>
 <footer>Pubblica <span class="num-versione">…</span> con Crea APK ed EXE · by Lollo ®2026</footer>
 
+<script type="text/plain" id="tplExe">
+# Creato da Pubblica: trasforma il sito (o il programma Python) in un EXE nelle Releases. by Lollo ®2026
+name: Build EXE
+on:
+  push:
+    paths-ignore: ["firma/**", "README.md"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: build-exe-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  NOME_APP: __NOME__
+  APP_ID: __ID__
+jobs:
+  exe:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Prepara i file del programma
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/exe"
+          cat > "$RUNNER_TEMP/exe/avvia_modello.py" <<'FINE'
+__AVVIATORE__
+          FINE
+          cat > "$RUNNER_TEMP/exe/crea_exe.py" <<'FINE'
+__SCRIPT__
+          FINE
+          cat > "$RUNNER_TEMP/exe/prepara.py" <<'FINE'
+          import json, os, re, shutil, sys
+          sito, dove = os.getcwd(), os.path.dirname(os.path.abspath(__file__))
+          progetto = os.path.join(dove, "progetto")
+          salta = [".git", ".github", "firma", "build", "dist", "__pycache__", "node_modules", "*.zip", "*.apk", "*.exe"]
+          if os.path.exists("settings.gradle") or os.path.exists("settings.gradle.kts"):
+              salta += ["app", "gradle", "gradlew*", "*.gradle", "*.gradle.kts", "gradle.properties"]
+          shutil.copytree(sito, progetto, ignore=shutil.ignore_patterns(*salta))
+          try:
+              versione = str(json.load(open("versione.json", encoding="utf-8-sig"))["versione"])
+          except Exception:
+              versione = "1.0"
+          titolo, ident = os.environ["NOME_APP"], os.environ["APP_ID"]
+          nome = re.sub(r"[^A-Za-z0-9]+", "-", titolo).strip("-") or ident
+          dati = [os.path.relpath(os.path.join(r, f), dove).replace(os.sep, "/")
+                  for r, _, files in os.walk(progetto) for f in files if not re.search(r"\.(py|pyw|pyc|md)$", f, re.I)]
+          conf = {"nome": nome, "versione": versione, "unFile": True}
+          librerie = []
+          icona = None
+          for m in ("manifest.webmanifest", "manifest.json"):
+              try:
+                  png = [i for i in json.load(open(m, encoding="utf-8-sig"))["icons"] if i["src"].lower().endswith(".png") and "maskable" not in i.get("purpose", "")]
+                  png.sort(key=lambda i: int(str(i.get("sizes", "0x0")).split("x")[0] or 0), reverse=True)
+                  if png and os.path.isfile(os.path.join(progetto, png[0]["src"].lstrip("./"))):
+                      icona = "progetto/" + png[0]["src"].lstrip("./")
+                      break
+              except Exception:
+                  pass
+          if icona:
+              conf["icona"] = icona
+          if os.path.isfile("index.html"):
+              testo = open(os.path.join(dove, "avvia_modello.py"), encoding="utf-8").read()
+              for segno, valore in (("__TITOLO__", json.dumps(titolo)), ("__ID__", json.dumps(ident)), ("__PAGINA__", '"index.html"'),
+                                    ("__LARGHEZZA__", "480"), ("__ALTEZZA__", "820"), ("__SCHERMO_INTERO__", "False")):
+                  testo = testo.replace(segno, valore, 1)
+              open(os.path.join(dove, "avvia_app.py"), "w", encoding="utf-8").write(testo)
+              conf.update(avvio="avvia_app.py", console=False, dati=dati, cartellaDati="app",
+                          nascosti=["webview.platforms.winforms", "webview.platforms.edgechromium", "clr"])
+              librerie = ["pywebview>=5,<6"]
+          else:
+              py = sorted(f for f in os.listdir(progetto) if f.lower().endswith((".py", ".pyw")))
+              avvio = "main.py" if "main.py" in py else (py[0] if len(py) == 1 else None)
+              if not avvio:
+                  sys.exit("Non so quale programma avviare: chiamalo main.py")
+              conf.update(avvio="progetto/" + avvio, console=True, dati=dati)
+              if os.path.isfile("requirements.txt"):
+                  librerie = [open("requirements.txt", encoding="utf-8-sig").read()]
+          json.dump(conf, open(os.path.join(dove, "exe.json"), "w", encoding="utf-8"), indent=2)
+          open(os.path.join(dove, "requirements.txt"), "w", encoding="utf-8").write("\n".join(librerie) + "\n")
+          print("Preparato:", nome, versione, "avvio", conf["avvio"])
+          FINE
+          python "$RUNNER_TEMP/exe/prepara.py"
+      - name: Compila EXE
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/exe"
+          python -m pip install --upgrade pip
+          pip install "pyinstaller>=6.10,<7" pillow
+          pip install -r requirements.txt
+          python crea_exe.py
+      - name: Raccogli il risultato
+        shell: bash
+        run: |
+          mkdir -p uscita
+          cp "$RUNNER_TEMP"/exe/uscita/* uscita/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exe
+          path: uscita/*
+          if-no-files-found: error
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: exe-${{ github.run_number }}
+          name: EXE ${{ github.run_number }}
+          make_latest: "false"
+          files: uscita/*
+</script>
 <script type="text/plain" id="tplApkPwa">
 # Creato da Pubblica: trasforma il sito in un APK e lo mette nelle Releases. by Lollo ®2026
 name: Build APK
@@ -1072,6 +1191,7 @@ const PROPRIETARIO = 'baudinolorenzo73';
 const API = 'https://api.github.com';
 const WF = '.github/workflows/';
 const WF_APK = WF + 'build-apk.yml';
+const WF_EXE = WF + 'build-exe.yml';
 const moduloJavaValido = (m) => /^[A-Za-z][A-Za-z0-9_-]*$/.test(m);
 const WRAPPER_JAVA = ['gradlew', 'gradle/wrapper/gradle-wrapper.jar', 'gradle/wrapper/gradle-wrapper.properties'];
 const ATTESA_MAX = 120000; // ms: oltre questo tempo una richiesta a GitHub viene interrotta
@@ -1714,6 +1834,8 @@ function mostra() {
   if (S.versioneNuova) note.push('Versione ' + S.versioneNuova + '.');
   if (c.sub.length) note.push('Submodule conservati: ' + c.sub.join(', ') + '.');
   if (S.src.apk) note.push(NOTE_APK[S.src.apk]);
+  if (S.src.exe) note.push(NOTE_EXE[S.src.exe]);
+  if (S.src.avvisiProgramma && S.src.avvisiProgramma.length) note.push('⚠️ Controlla prima di pubblicare: ' + S.src.avvisiProgramma.join('; ') + '.');
   if (c.wfDiversi && !S.src.wfForzati.size) note.push(CFG.workflow === 'includi' ? 'Workflow: modifiche incluse (da impostazioni).' : 'Workflow: quelli già pubblicati restano invariati (da impostazioni).');
   if (S.src.ignorati) note.push(`${S.src.ignorati} file scelti insieme allo ZIP sono stati ignorati.`);
   $('#riassunto').innerHTML = `<p style="margin:0"><b>${esc(S.src.nome)}</b> → <b>${esc(S.ctx.repo)}</b> (${esc(S.ctx.ramo)})</p><p class="nota">${esc(note.join(' '))}</p>`;
@@ -1732,7 +1854,7 @@ function mostra() {
   pulisci('#esito-pubblica');
   if (!tot) {
     msg('#esito-pubblica', 'inf', 'Nessuna differenza da pubblicare.');
-    if (S.src.apk) mostraEsitoApk('#esito-pubblica', S.ctx.repo, false);
+    if (S.src.apk || S.src.exe) mostraEsitoApk('#esito-pubblica', S.ctx.repo, false);
   }
   aggiornaPulsantePubblica();
   $('#box-nota').hidden = !CFG.chiediNota;
@@ -1767,6 +1889,7 @@ async function pubblica(automatica = false) {
     pulisci('#esito-pubblica');
     return msg('#esito-pubblica', 'err', 'Destinazione non confermata: controlla il repository nell’anteprima.');
   }
+  if (src.apk || src.exe) chiediNotifiche();
   const sostituiti = c.modificati.filter((p) => src.wfForzati.has(p));
   if (sostituiti.length && !confirm('In ' + repo + ' esiste già un file di compilazione diverso (' + sostituiti.join(', ') + '). Lo sostituisco?')) return;
   if (c.eliminati.length > CFG.soglia && $('#in-elimina').value.trim() !== 'ELIMINA') {
@@ -1814,7 +1937,7 @@ async function pubblica(automatica = false) {
     msg('#esito-pubblica', 'ok', '✓ Pubblicazione completata: ' + commit.sha.slice(0, 7));
     avviaContoApri();
     $('#esito-pubblica').append(await pannelloApri(repo, ctx.ramo, commit.sha));
-    if (src.apk) mostraEsitoApk('#esito-pubblica', repo, true);
+    if (src.apk || src.exe) { mostraEsitoApk('#esito-pubblica', repo, true); seguiCompilazioni(repo, commit.sha, [...src.wfForzati], info.private === true).catch(() => {}); }
     // Lavoro concluso: l'esito resta visibile, ma non si può ripubblicare la stessa analisi.
     S.src = null; S.calc = null; S.ctx = null; S.perRepo = '';
     $('#box-elimina').hidden = true; $('#box-nota').hidden = true;
@@ -3015,7 +3138,7 @@ $('#btn-reset').addEventListener('click', () => {
 /* ---------- app installabile (PWA): installa, aggiorna, numero di versione ----------
    Funziona solo se la pagina è aperta da https:// (es. GitHub Pages) con sw.js e
    manifest.webmanifest accanto. Aperta come file resta una pagina normale. */
-const VERSIONE = self.VERSIONE || '4.0.0'; // fallback anche senza versione.js nell'EXE
+const VERSIONE = self.VERSIONE || '4.2.0'; // fallback anche senza versione.js nell'EXE
 document.querySelectorAll('.num-versione').forEach((e) => { e.textContent = VERSIONE; });
 // reg = registrazione del service worker, nuovo = versione scaricata in attesa, richiesta = invito a installare
 const PWA = { reg: null, nuovo: null, richiesta: null, aggiornando: false };
@@ -3553,36 +3676,38 @@ async function riceviCondivisi() {
 }
 window.addEventListener('load', () => { riceviCondivisi(); });
 
-/* ---------- APK automatico ----------
-   Un solo file aggiunto al progetto (.github/workflows/build-apk.yml): GitHub crea l'APK e lo mette nelle Releases. */
+/* ---------- APK ed EXE automatici ----------
+   Un solo file aggiunto al progetto per ciascuno (.github/workflows/build-apk.yml, build-exe.yml):
+   GitHub crea il programma e lo mette nelle Releases. */
 const NOTE_APK = {
-  progetto: '📱 Il progetto ha la sua compilazione: la includo, gli altri file di compilazione restano.',
+  progetto: '📱 Il progetto ha la sua compilazione APK: la includo, gli altri file di compilazione restano.',
   pwa: '📱 Dal sito verrà creato anche l’APK.',
   java: '📱 Progetto Android: aggiungo la compilazione dell’APK.'
 };
-function chiaveApk(repo) { return 'pubblica-apk:' + repo; }
+const NOTE_EXE = {
+  progetto: '🪟 Il progetto ha la sua compilazione EXE: la includo.',
+  nuovo: '🪟 Verrà creato anche l’EXE per Windows.'
+};
+function chiaveSpunta(tipo, repo) { return 'pubblica-' + tipo + ':' + repo; }
 function aggiornaSpuntaApk() {
-  let v = '';
-  try { v = localStorage.getItem(chiaveApk(CFG.attivo)) || ''; } catch { /* memoria non disponibile */ }
-  $('#apk-auto').checked = v === '1';
+  for (const tipo of ['apk', 'exe']) {
+    let v = '';
+    try { v = localStorage.getItem(chiaveSpunta(tipo, CFG.attivo)) || ''; } catch { /* memoria non disponibile */ }
+    $('#' + tipo + '-auto').checked = v === '1';
+  }
 }
-$('#apk-auto').addEventListener('change', () => {
-  try { localStorage.setItem(chiaveApk(CFG.attivo), $('#apk-auto').checked ? '1' : '0'); } catch { /* niente */ }
-  if (S.src && !S.occupato) analizza({ rapidaPermessa: false });
-});
+for (const tipo of ['apk', 'exe']) {
+  $('#' + tipo + '-auto').addEventListener('change', () => {
+    try { localStorage.setItem(chiaveSpunta(tipo, CFG.attivo), $('#' + tipo + '-auto').checked ? '1' : '0'); } catch { /* niente */ }
+    if (S.src && !S.occupato) analizza({ rapidaPermessa: false });
+  });
+}
 async function preparaApk(src, ctx) {
-  if (src.apk === 'pwa' || src.apk === 'java') src.files.delete(WF_APK); // aggiunto da un'analisi precedente
-  src.apk = ''; src.wfForzati = new Set();
+  for (const p of src.wfAggiunti || []) src.files.delete(p); // aggiunti da un'analisi precedente
+  src.wfAggiunti = []; src.apk = ''; src.exe = ''; src.wfForzati = new Set();
   const ha = (p) => src.files.has(p);
   const android = ha('settings.gradle') || ha('settings.gradle.kts');
   const propri = [...src.files.keys()].filter((p) => p.startsWith(WF) && /\.ya?ml$/i.test(p));
-  if (android && propri.length) { src.apk = 'progetto'; src.wfForzati = new Set(propri); return; }
-  if (!$('#apk-auto').checked) return;
-  if (ha(WF_APK)) { src.apk = 'progetto'; src.wfForzati = new Set([WF_APK]); return; }
-  if (!android && !ha('index.html')) {
-    if (src.modalita !== 'zip') return; // aggiornamento di pochi file: la compilazione già pubblicata resta
-    throw new Error('Per creare l’APK serve index.html nella radice (PWA) oppure un progetto Android con settings.gradle. Togli la spunta per pubblicare senza APK.');
-  }
   const repo = ctx.repo.split('/')[1];
   let nome = repo;
   for (const m of ['manifest.webmanifest', 'manifest.json']) {
@@ -3591,18 +3716,137 @@ async function preparaApk(src, ctx) {
   }
   let id = repo.toLowerCase().replace(/[^a-z0-9]/g, '');
   if (!/^[a-z]/.test(id)) id = 'a' + id;
-  const testo = $(android ? '#tplApkGradle' : '#tplApkPwa').textContent.replace(/^\n/, '')
-    .replace('__NOME__', () => JSON.stringify(nome.slice(0, 60))).replace('__ID__', () => 'org.lollo.' + id);
-  const dati = new TextEncoder().encode(testo);
-  src.files.set(WF_APK, { dati, eseg: false, sha: await shaBlob(dati) });
-  src.apk = android ? 'java' : 'pwa';
-  src.wfForzati = new Set([WF_APK]);
+  const aggiungi = async (percorso, testo) => {
+    const dati = new TextEncoder().encode(testo);
+    src.files.set(percorso, { dati, eseg: false, sha: await shaBlob(dati) });
+    src.wfAggiunti.push(percorso); src.wfForzati.add(percorso);
+  };
+  const modello = (sel) => $(sel).textContent.replace(/^\n/, '');
+  const completo = src.modalita === 'zip';
+
+  // APK
+  if (android && propri.some((p) => p !== WF_EXE)) {
+    src.apk = 'progetto';
+    propri.forEach((p) => src.wfForzati.add(p));
+  } else if ($('#apk-auto').checked) {
+    if (ha(WF_APK)) { src.apk = 'progetto'; src.wfForzati.add(WF_APK); }
+    else if (android || ha('index.html')) {
+      await aggiungi(WF_APK, modello(android ? '#tplApkGradle' : '#tplApkPwa')
+        .replace('__NOME__', () => JSON.stringify(nome.slice(0, 60))).replace('__ID__', () => 'org.lollo.' + id));
+      src.apk = android ? 'java' : 'pwa';
+    } else if (completo) {
+      throw new Error('Per creare l’APK serve index.html nella radice (PWA) oppure un progetto Android con settings.gradle. Togli la spunta per pubblicare senza APK.');
+    }
+  }
+
+  // EXE
+  if ($('#exe-auto').checked) {
+    if (ha(WF_EXE)) { src.exe = 'progetto'; src.wfForzati.add(WF_EXE); }
+    else if (ha('index.html') || [...src.files.keys()].some((p) => /^[^/]+\.pyw?$/i.test(p))) {
+      const m = window.creaExe.modelli;
+      const rientra = (s) => s.replace(/\r/g, '').replace(/\n+$/, '').split('\n').map((r) => (r ? '          ' + r : r)).join('\n');
+      await aggiungi(WF_EXE, modello('#tplExe')
+        .replace('__NOME__', () => JSON.stringify(nome.slice(0, 60))).replace('__ID__', () => JSON.stringify(id))
+        .replace('__AVVIATORE__', () => rientra(m.avviatore)).replace('__SCRIPT__', () => rientra(m.script)));
+      src.exe = 'nuovo';
+    } else if (completo) {
+      throw new Error('Per creare l’EXE serve index.html oppure un programma .py nella radice. Togli la spunta per pubblicare senza EXE.');
+    }
+  }
+  src.avvisiProgramma = (src.apk === 'pwa' || src.exe === 'nuovo') ? problemiProgramma(src, src.exe === 'nuovo') : [];
+}
+/* Cose del sito che dentro un programma (EXE o APK) non funzionano: si avvisa, non si blocca. */
+function problemiProgramma(src, exe) {
+  const pagine = [...src.files].filter(([p]) => /\.html?$/i.test(p) && !/(^|\/)(docs|node_modules|app)\//.test(p));
+  const testo = pagine.map(([, f]) => testoUtf8(f.dati)).join('\n');
+  const tag = testo.match(/<(?:script|link|img)\b[^>]*>/gi) || [];
+  const avvisi = [];
+  if (tag.some((t) => /\s(?:src|href)=["']\/(?!\/)/i.test(t))) avvisi.push('ci sono percorsi che iniziano con / (usali relativi)');
+  if (tag.some((t) => /^<script\b[^>]*\ssrc=["'](?:https?:)?\/\//i.test(t) || /^<link\b(?=[^>]*stylesheet)[^>]*\shref=["'](?:https?:)?\/\//i.test(t))) avvisi.push('usa librerie o stili da internet (senza rete non funziona)');
+  if (/window\.print\s*\(/.test(testo)) avvisi.push('usa la stampa del browser, che nel programma può non funzionare');
+  if (exe && /geolocation\.(watchPosition|getCurrentPosition)/.test(testo)) avvisi.push('usa il GPS: sul PC la posizione è approssimativa o assente');
+  return avvisi;
+}
+/* Dopo la pubblicazione: segue la compilazione e, quando è pronta, scarica da sola APK ed EXE.
+   Si ferma se il riquadro dell'esito sparisce (nuova analisi o altro progetto). */
+const ATTESA_COMPILAZIONE = { passo: 10000, avvio: 180000, limite: 45 * 60000 };
+async function seguiCompilazioni(repo, sha, percorsi, privato) {
+  const nomeDi = (p) => (p === WF_APK ? '📱 APK' : p === WF_EXE ? '🪟 EXE' : p.split('/').pop());
+  const box = document.createElement('div'); box.id = 'attesa-compilazione'; box.setAttribute('role', 'status');
+  box.append(Object.assign(document.createElement('p'), { className: 'nota', textContent: 'Lascia aperta Pubblica: quando è pronto, il download parte da solo.' }));
+  const righe = new Map(percorsi.map((p) => {
+    const riga = document.createElement('p'); riga.textContent = nomeDi(p) + ': aspetto che GitHub avvii la compilazione…';
+    box.append(riga); return [p, riga];
+  }));
+  $('#esito-pubblica').append(box);
+  const link = (testo, url) => Object.assign(document.createElement('a'), { className: 'btn', target: '_blank', rel: 'noopener', href: url, textContent: testo });
+  const daFare = new Set(percorsi), inizio = Date.now();
+  while (daFare.size && box.isConnected && Date.now() - inizio < ATTESA_COMPILAZIONE.limite) {
+    await attendiOVisibile(ATTESA_COMPILAZIONE.passo);
+    if (!box.isConnected) return;
+    let runs;
+    try { runs = (await gh(`/repos/${repo}/actions/runs?head_sha=${sha}&per_page=30`, { ripeti: false })).dati.workflow_runs || []; }
+    catch (e) {
+      if (e.status !== 401 && e.status !== 404) continue; // rete o limite temporaneo: si riprova
+      for (const p of daFare) righe.get(p).textContent = nomeDi(p) + ': non riesco a leggere lo stato (controlla il permesso «Actions» del token). Usa «Scarica (Releases)».';
+      return;
+    }
+    for (const p of [...daFare]) {
+      const riga = righe.get(p), nome = nomeDi(p);
+      const run = runs.filter((r) => String(r.path || '').split('@')[0] === p).sort((a, b) => b.id - a.id)[0];
+      if (!run) {
+        if (Date.now() - inizio > ATTESA_COMPILAZIONE.avvio) { riga.textContent = nome + ': la compilazione non è partita. Premi «Guarda la compilazione».'; daFare.delete(p); }
+        continue;
+      }
+      const minuti = Math.floor((Date.now() - inizio) / 60000);
+      if (run.status !== 'completed') { riga.textContent = nome + ': compilazione in corso…' + (minuti ? ' ' + minuti + ' min' : ''); continue; }
+      daFare.delete(p);
+      if (run.conclusion !== 'success') {
+        riga.textContent = nome + ': compilazione non riuscita. '; riga.append(link('Apri l’errore', run.html_url));
+        notificaFine(nome + ' non riuscito', 'Apri Pubblica per vedere l’errore.');
+        continue;
+      }
+      const tag = p === WF_APK ? 'apk-' : p === WF_EXE ? 'exe-' : '';
+      let file = null;
+      for (let i = 0; tag && i < 5 && !file; i++) { // la release arriva qualche secondo dopo la fine
+        try {
+          const rel = (await gh(`/repos/${repo}/releases/tags/${tag}${run.run_number}`, { ripeti: false })).dati;
+          const giusti = (rel.assets || []).filter((a) => (p === WF_APK ? /\.apk$/i : /\.(exe|zip)$/i).test(a.name));
+          file = giusti.find((a) => !/setup/i.test(a.name)) || giusti[0] || null;
+        } catch { /* non ancora pronta */ }
+        if (!file) await new Promise((r) => setTimeout(r, 3000));
+      }
+      if (!file) { riga.textContent = nome + ': pronto. '; riga.append(link('Apri la compilazione', run.html_url)); continue; }
+      const b = Object.assign(document.createElement('button'), { type: 'button', textContent: '⬇️ Scarica ' + file.name });
+      b.onclick = () => scaricaPronto(repo, file, privato);
+      riga.textContent = nome + ': pronto. Se il download non parte, tocca il pulsante. '; riga.append(b);
+      try { navigator.vibrate && navigator.vibrate([120, 80, 120]); } catch { /* niente */ }
+      notificaFine(nome + ' pronto', file.name);
+      await scaricaPronto(repo, file, privato);
+      if (daFare.size) await new Promise((r) => setTimeout(r, 4000)); // due download insieme: uno alla volta
+    }
+  }
+  if (daFare.size && box.isConnected) for (const p of daFare) righe.get(p).textContent = nomeDi(p) + ': ci sta mettendo troppo. Premi «Guarda la compilazione».';
+}
+/* Pubblico = indirizzo diretto; privato = dalle API con il token. */
+async function scaricaPronto(repo, file, privato) {
+  const premi = (href, nome) => {
+    const a = Object.assign(document.createElement('a'), { href, rel: 'noopener' }); if (nome) a.download = nome;
+    document.body.append(a); a.click(); a.remove();
+  };
+  if (!privato) { premi(file.browser_download_url); return; }
+  try {
+    const r = await fetch(`${API}/repos/${repo}/releases/assets/${file.id}`, { cache: 'no-store', headers: { Accept: 'application/octet-stream', Authorization: 'Bearer ' + TOKEN } });
+    if (!r.ok) throw new Error(r.status);
+    const url = URL.createObjectURL(await r.blob()); premi(url, file.name); setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch { window.open(file.browser_download_url, '_blank'); }
 }
 function mostraEsitoApk(out, repo, inviato) {
+  const src = S.src || {};
   msg(out, 'inf', inviato
-    ? '📱 GitHub sta creando l’APK: in genere bastano pochi minuti. Poi scaricalo dal primo pulsante. Se non compare, guarda la compilazione.'
-    : '📱 L’ultimo APK è nelle Releases del repository.');
-  for (const [testo, url] of [['Scarica l’APK', `https://github.com/${repo}/releases/latest`], ['Guarda la compilazione', `https://github.com/${repo}/actions`]]) {
+    ? 'GitHub sta compilando: in genere bastano pochi minuti (l’EXE anche dieci). Poi scarica dalle Releases. Se non compare, guarda la compilazione.'
+    : 'L’ultima versione compilata è nelle Releases del repository.');
+  for (const [testo, url] of [['Scarica (Releases)', `https://github.com/${repo}/releases`], ['Guarda la compilazione', `https://github.com/${repo}/actions`]]) {
     $(out).append(Object.assign(document.createElement('a'), { className: 'btn', target: '_blank', rel: 'noopener', href: url, textContent: testo }));
   }
 }
@@ -3616,7 +3860,8 @@ const REGOLE_PWA = `Regole da rispettare:
 - La versione sta in versione.js e versione.json; il nome della cache del service worker la contiene. Quando esce una versione nuova compare il pulsante «Aggiorna». Il service worker cancella solo le cache di questa app.
 - Interfaccia in italiano, pensata per il telefono: pulsanti comodi ma non ingombranti, testi chiari, funziona anche con una mano.
 - Scrivi «by Lollo ®2026» in fondo alla pagina.
-- Deve andare bene anche dentro un APK: i file si salvano con un link con attributo download; non affidarti a window.print().
+- Deve andare bene anche trasformata in APK e in EXE per Windows: index.html nella radice; i file si salvano con un link con attributo download e si aprono con input type="file"; non affidarti a window.print(), a window.open() per finestre necessarie o alle notifiche.
+- Nell'EXE l'app gira su http://127.0.0.1 in una finestra del motore Edge: deve funzionare anche senza installazione PWA e anche se il service worker non parte; usabile con mouse e tastiera e con una finestra stretta o larga; se GPS, fotocamera o sensori mancano deve dirlo con un messaggio, senza bloccarsi.
 - Se serve una funzione che una pagina web non può fare (per esempio il GPS a schermo spento), dimmelo prima: in quel caso aggiungi nello stesso ZIP un progetto Android (settings.gradle, app/, gradlew) con .github/workflows/build-apk.yml che pubblica l'APK nelle Releases.
 - Non inventare servizi, indirizzi internet o funzioni. Non mettere password, chiavi o dati personali nei file.
 - Prima di consegnare prova l'app e dimmi che cosa hai provato davvero e che cosa no. Spiegami in italiano semplice.`;
@@ -4142,6 +4387,7 @@ if (g('exe-installer').checked) g('exe-unfile').checked = true;
 g('exe-vis').value = leggi('vis') || (CFG.nuoviVis === 'privata' ? 'privato' : 'pubblico');
 disegnaProgetto();
 window.creaExe = {
+  modelli: { avviatore: AVVIATORE, script: SCRIPT },
   mostrata() {                         // all'ingresso nella schermata: riprende una compilazione rimasta a metà
     proponiRepo();
     if (TOKEN && CFG.attivo && EX.sorgenteRepo !== CFG.attivo && (!EX.file.length || EX.sorgenteRepo)) caricaRepoSelezionato();
